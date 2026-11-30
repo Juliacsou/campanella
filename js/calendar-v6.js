@@ -1,7 +1,9 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.7.4';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.0';
+import {createCalendarV9} from './calendar-v9.js?v=8.8.0';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
+ let v9;
  const weekNames=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
  const shortDays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
  let state={selected:today(),mode:'week',teacher:'all',snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',studentId:null,studentProfile:null,rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
@@ -383,15 +385,20 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    const section=state.page==='reschedules'?pendingView():state.page==='students'?studentsView()+legacyAdoptionView():state.page==='slots'?slotsView():state.page==='blocks'?blocksView():'';
    return `<header class="page-head"><h1>${safe(teacherPageTitle())}</h1></header><div class="cal-toolbar">${teacherSelect()}</div>${section}`;
   }
+  if(localStorage.getItem('campanella:cal:v9')==='true'&&v9){
+   return v9.view();
+  }
   return `<header class="page-head"><div><h1>${teacherMode()?'Minha agenda':'Calendário de aulas'}</h1></div></header>
   <div class="cal-metrics"><div><strong>${upcoming}</strong><span>Aulas hoje</span></div><div><strong>${periodCount}</strong><span>Aulas ${state.mode==='day'?'no dia':state.mode==='week'?'na semana':'no mês'}</span></div><div><strong>${totalStudents}</strong><span>Alunos vinculados</span></div><div class="${pending?'cal-attention':''}"><strong>${pending}</strong><span>Aulas a reagendar</span></div></div>
-  <div class="cal-toolbar">${teacherSelect()}${control('calNewOneOff',`${navIcon('plus')} Horário avulso`,'','light')}<div class="cal-switcher">${[['day','Dia'],['week','Semana'],['month','Mês']].map(([k,n])=>`<button type="button" class="${state.mode===k?'selected':''}" data-action="calMode" data-mode="${k}">${n}</button>`).join('')}</div><div class="cal-nav">${control('calPrev','‹','','ghost')}${control('calToday','Hoje','','ghost')}${control('calNext','›','','ghost')}<b>${safe(state.mode==='day'?dateBR(state.selected):state.mode==='week'?weekRangeLabel(startOfWeek(state.selected)):monthLabel(state.selected))}</b></div></div>
+  <div class="cal-toolbar">${teacherSelect()}${control('calNewOneOff',`${navIcon('plus')} Horário avulso`,'','light')}<button type="button" class="btn mini light" data-action="calSwitchToV9" style="margin-left:auto" title="Experimentar visual inspirado no Class Calendar">Experimentar novo calendário</button><div class="cal-switcher">${[['day','Dia'],['week','Semana'],['month','Mês']].map(([k,n])=>`<button type="button" class="${state.mode===k?'selected':''}" data-action="calMode" data-mode="${k}">${n}</button>`).join('')}</div><div class="cal-nav">${control('calPrev','‹','','ghost')}${control('calToday','Hoje','','ghost')}${control('calNext','›','','ghost')}<b>${safe(state.mode==='day'?dateBR(state.selected):state.mode==='week'?weekRangeLabel(startOfWeek(state.selected)):monthLabel(state.selected))}</b></div></div>
   <section class="panel cal-calendar">${state.mode==='day'?dayView():state.mode==='month'?monthView():weekView()}</section>
   `;
  }
  function teacherSettingsView(){
   const name=data().teachers.find(t=>t.id===ui.teacherId)?.name||ui.user?.user_metadata?.full_name||'';
-  return `<section class="panel cal-section"><div class="panel-head"><h2>Configurações</h2></div><div class="cal-settings-layout"><nav class="cal-settings-nav"><button type="button" class="${state.settingsTab==='profile'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="profile">Minha conta</button><button type="button" class="${state.settingsTab==='security'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="security">Senha</button></nav><div class="cal-settings-body">${state.settingsTab==='security'?`<form id="profilePasswordForm" class="license-form"><label class="field"><span>Nova senha</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label><label class="field"><span>Confirmar nova senha</span><input type="password" name="password_confirm" autocomplete="new-password" minlength="8" required></label><div class="form-footer"><button class="btn" type="submit">Atualizar senha</button><button type="button" class="btn ghost" data-action="calSendPasswordRecovery">Receber link por e-mail</button></div></form>`:`<form id="profileForm" class="license-form"><label class="field"><span>Nome</span><input name="full_name" value="${safe(name)}" required></label><label class="field"><span>E-mail</span><input type="email" value="${safe(ui.user?.email||'')}" disabled></label><div class="form-footer"><button class="btn">Salvar alterações</button></div></form>`}</div></div></section>`;
+  const isV9=localStorage.getItem('campanella:cal:v9')==='true';
+  const v9Switcher=`<div class="field" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border-color,#e2e8f0)"><label><span>Visualização do Calendário</span></label><p class="small muted" style="margin:4px 0 10px 0">Experimente o novo layout do calendário com visão Semana, Mês e Ano inspirado no Class Calendar.</p><button type="button" class="btn light mini" data-action="${isV9?'calSwitchToClassic':'calSwitchToV9'}">${isV9?'Voltar ao calendário clássico':'Experimentar novo calendário'}</button></div>`;
+  return `<section class="panel cal-section"><div class="panel-head"><h2>Configurações</h2></div><div class="cal-settings-layout"><nav class="cal-settings-nav"><button type="button" class="${state.settingsTab==='profile'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="profile">Minha conta</button><button type="button" class="${state.settingsTab==='security'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="security">Senha</button></nav><div class="cal-settings-body">${state.settingsTab==='security'?`<form id="profilePasswordForm" class="license-form"><label class="field"><span>Nova senha</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label><label class="field"><span>Confirmar nova senha</span><input type="password" name="password_confirm" autocomplete="new-password" minlength="8" required></label><div class="form-footer"><button class="btn" type="submit">Atualizar senha</button><button type="button" class="btn ghost" data-action="calSendPasswordRecovery">Receber link por e-mail</button></div></form>`:`<form id="profileForm" class="license-form"><label class="field"><span>Nome</span><input name="full_name" value="${safe(name)}" required></label><label class="field"><span>E-mail</span><input type="email" value="${safe(ui.user?.email||'')}" disabled></label>${v9Switcher}<div class="form-footer"><button class="btn">Salvar alterações</button></div></form>`}</div></div></section>`;
  }
  function teacherPageView(){
   const teacher=selectedTeacher(),upcoming=data().lessons.filter(l=>l.status==='scheduled'&&l.date===today()&&(!teacher||l.teacher_id===teacher)).length;
@@ -406,6 +413,9 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(state.page==='slots')return slotsView();
   if(state.page==='blocks')return blocksView();
   if(state.page==='settings')return teacherSettingsView();
+  if(localStorage.getItem('campanella:cal:v9')==='true'&&v9){
+   return v9.view();
+  }
   return `<header class="page-head"><div><h1>Minha agenda</h1></div></header><div class="cal-metrics"><div><strong>${upcoming}</strong><span>Aulas hoje</span></div><div><strong>${periodCount}</strong><span>Aulas ${state.mode==='day'?'no dia':state.mode==='week'?'na semana':'no mês'}</span></div><div><strong>${totalStudents}</strong><span>Meus alunos</span></div><div class="${pending?'cal-attention':''}"><strong>${pending}</strong><span>Reagendamentos</span></div></div><div class="cal-toolbar">${control('calNewOneOff',`${navIcon('plus')} Horário avulso`,'','light')}<div class="cal-switcher">${[['day','Dia'],['week','Semana'],['month','Mês']].map(([k,n])=>`<button type="button" class="${state.mode===k?'selected':''}" data-action="calMode" data-mode="${k}">${n}</button>`).join('')}</div><div class="cal-nav">${control('calPrev','‹','','ghost')}${control('calToday','Hoje','','ghost')}${control('calNext','›','','ghost')}<b>${safe(state.mode==='day'?dateBR(state.selected):state.mode==='week'?weekRangeLabel(startOfWeek(state.selected)):monthLabel(state.selected))}</b></div></div><section class="panel cal-calendar">${state.mode==='day'?dayView():state.mode==='month'?monthView():weekView()}</section>`;
  }
  function renderCalendar(){if(teacherMode()){document.getElementById('app').innerHTML=teacherShell();document.getElementById('pageContent').innerHTML=teacherPageView();}else{render();}}
@@ -874,6 +884,19 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  }
  async function action(name,element,event){
   const id=typeof element==='string'?element:element?.dataset?.id;
+  if(name==='calSwitchToV9'){
+   localStorage.setItem('campanella:cal:v9','true');
+   toast('Novo calendário ativado.');
+   return renderCalendar();
+  }
+  if(name==='calSwitchToClassic'){
+   localStorage.setItem('campanella:cal:v9','false');
+   toast('Retornando ao calendário clássico.');
+   return renderCalendar();
+  }
+  if(name.startsWith('calV9')&&v9){
+   return v9.action(name,element,event);
+  }
   if(name==='calCopyInvite'){await navigator.clipboard.writeText(document.getElementById('calInviteLink')?.value||'');return toast('Link copiado.');}
   if(name==='calInviteTeacher')return createInvite(id);
   if(name==='calAdoptLegacyOpen')return legacyAdoptionModal(id);
@@ -1161,9 +1184,30 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   }
   throw new Error('Formulário desconhecido do calendário');
  }
+ v9 = createCalendarV9({
+  sb, ui, db, safe, dateBR, today, showModal, closeModal, toast, refresh, render, canAdmin, iconSvg,
+  v6: {
+   data,
+   selectedTeacher: () => selectedTeacher(),
+   dayView,
+   weekView,
+   monthView,
+   action: (...args) => action(...args),
+   renderCalendar: () => renderCalendar(),
+   reschedule: (id) => reschedule(id),
+   skipLesson: (id) => skipLesson(id),
+   record: (id) => record(id),
+   newBlock: (df, dt, dtc) => newBlock(df, dt, dtc),
+   blockDetail: (id) => blockDetail(id),
+   lessonDetail: (id) => lessonDetail(id),
+   interviewDetail: (id) => interviewDetail(id)
+  }
+ });
+
  return {data,plan,load,loadSafe,view,teacherShell,renderCalendar,getTeacherAccess,processPendingInvite,enterTeacherIfApplicable,
   inviteLanding,getFormPicker,updateFormPicker,slotIdForSchedule,autoPreview,applyTerms,hasAccess,action,change,submit,refresh:reload,adminNav,
   getOnboardingSnapshot:()=>state.snapshot,studentSchedulePicker,studentSlotChoices,computeBulkSlotPlan,
   studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
+  dayView,weekView,monthView,selectedTeacher:()=>selectedTeacher(),v9,
   async updateTeacherProfile(name){const n=String(name||'').trim();if(n.length<2||n.length>120)throw new Error('Informe um nome válido.');await call('calendar_update_my_teacher_name',{p_school:school(),p_name:n});await load();}};
 }
