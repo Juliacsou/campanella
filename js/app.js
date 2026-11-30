@@ -1,13 +1,13 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.8.1';
-import {generateContractPdf} from './pdf-contract.js?v=8.8.1';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.8.1';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.8.1';
-import {createCalendar} from './calendar-v6.js?v=8.8.1';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.1';
-import {parseCSV,isoDate} from './csv.js?v=8.8.1';
-import {createOnboarding} from './onboarding-v67.js?v=8.8.1';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.8.1';
+import {TEMPLATES} from './templates.js?v=8.8.2';
+import {generateContractPdf} from './pdf-contract.js?v=8.8.2';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.8.2';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.8.2';
+import {createCalendar} from './calendar-v6.js?v=8.8.2';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.2';
+import {parseCSV,isoDate} from './csv.js?v=8.8.2';
+import {createOnboarding} from './onboarding-v67.js?v=8.8.2';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.8.2';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -3949,7 +3949,7 @@ document.addEventListener('click',async e=>{
  if(action==='setThemeMode'){window.setThemeMode(x.dataset.mode);return;}
  if(action==='toggleNavGroup'){toggleNavGroup(x.dataset.group, e);return;}
  if(action==='toggleSidebar'){toggleSidebar();return;}
- if(!['calCancelBlock','calDeleteSlot','calRemoveSlot','calRevokeTeacher','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
+ if(!['calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
  try{
  if(action.startsWith('onb'))return await onboarding.action(action,x);
  if(action.startsWith('cal'))return await calendar.action(action,x,e);
@@ -5985,6 +5985,6 @@ sb.auth.onAuthStateChange((event)=>{
 });
 initialize().catch(errors);
 if(typeof window!=='undefined'){
- window.campanellaTest={db,ui,sb,save,refresh,lookup,manualContractHTML,contractPdfBase64,downloadManualContract,render,closeModal,studentDetail,studentForm,exportStudentsCSV,manualEnrollmentForm,calendar,crm,isBusy:()=>appBusy};
+ window.campanellaTest={db,ui,sb,save,refresh,initialize,lookup,manualContractHTML,contractPdfBase64,downloadManualContract,render,closeModal,studentDetail,studentForm,exportStudentsCSV,manualEnrollmentForm,calendar,crm,isBusy:()=>appBusy};
 }
 

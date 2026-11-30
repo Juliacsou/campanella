@@ -1,5 +1,5 @@
 // Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.8.1 — Fase 2: Busca de Aluno, Painel Lateral e Calendário do Perfil
+// Versão 8.8.2 — Fase 3: Pausa do Aluno e Manipulação Direta no Calendário
 
 export function createCalendarV9({
   sb,
@@ -104,6 +104,17 @@ export function createCalendarV9({
       const to = b.to || b.end_date || b.date_to;
       return date >= from && date <= to && (!teacher || !b.teacher_id || b.teacher_id === teacher);
     });
+
+  const pausesFor = (date, teacher = null, student = null) => {
+    if (v6.pausesFor) return v6.pausesFor(date, teacher, student);
+    return (getSnapshot().pauses || []).filter((p) => {
+      const from = p.from || p.start_date;
+      const to = p.to || p.end_date;
+      return date >= from && date <= to &&
+        (!teacher || !p.teacher_id || p.teacher_id === teacher) &&
+        (!student || p.student_id === student);
+    });
+  };
 
   // Year Summary RPC caller with caching
   async function loadYearSummary(year, force = false) {
@@ -220,6 +231,23 @@ export function createCalendarV9({
         loadYearSummary(d.getFullYear());
       }
     }
+    syncRouteURL();
+    if (v6.setSelected) v6.setSelected(state.selected);
+    if (state.mode === 'year') {
+      loadYearSummary(parse(state.selected).getFullYear()).then(() => {
+        if (teacherMode()) v6.renderCalendar();
+        else render();
+      });
+    } else {
+      if (teacherMode()) v6.renderCalendar();
+      else render();
+    }
+  }
+
+  function setDate(dateStr) {
+    if (!dateStr) return;
+    state.selected = dateStr;
+    if (v6.setSelected) v6.setSelected(dateStr);
     syncRouteURL();
     if (state.mode === 'year') {
       loadYearSummary(parse(state.selected).getFullYear()).then(() => {
@@ -693,6 +721,10 @@ export function createCalendarV9({
     const fullBlocks = weekDates.map((d) => blocksFor(d, teacher).filter(isFullDayBlock));
     const hasAnyFullBlock = fullBlocks.some((bList) => bList.length > 0);
 
+    // Week pauses
+    const weekPauses = weekDates.map((d) => pausesFor(d, teacher, state.studentId));
+    const hasAnyPause = weekPauses.some((pList) => pList.length > 0);
+
     const slotPool = teacher ? getSnapshot().slots.filter((x) => x.active && x.teacher_id === teacher) : [];
 
     return `
@@ -704,7 +736,7 @@ export function createCalendarV9({
             const dt = parse(d);
             const isToday = d === today();
             return `
-              <div class="cc-week-day-title ${isToday ? 'is-today' : ''}" data-action="calOpenDay" data-date="${d}">
+              <div class="cc-week-day-title ${isToday ? 'is-today' : ''}" data-action="calV9OpenDayMenu" data-date="${d}" title="Clique para abrir opções do dia (+ Bloqueio, + Pausa)">
                 <b>${shortDays[dt.getDay()]}</b>
                 <span>${dt.getDate()}</span>
               </div>
@@ -719,6 +751,18 @@ export function createCalendarV9({
             ${fullBlocks.map((bList) => `
               <div class="cc-week-allday-cell">
                 ${bList.map((b) => `<div class="cc-block-banner" data-action="calBlockDetail" data-id="${b.id}">${safe(b.reason)}</div>`).join('')}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <!-- Student Pauses (if any) -->
+        ${hasAnyPause ? `
+          <div class="cc-week-allday-row cc-pause-row">
+            <div class="cc-week-allday-label">Pausas</div>
+            ${weekPauses.map((pList) => `
+              <div class="cc-week-allday-cell">
+                ${pList.map((p) => `<div class="cc-pause-banner" data-action="calPauseDetail" data-id="${p.id}">⏸ ${safe(p.student_name)}: ${safe(p.reason)}</div>`).join('')}
               </div>
             `).join('')}
           </div>
@@ -831,17 +875,25 @@ export function createCalendarV9({
             const lessons = sessionsFor(d, teacher);
             const interviews = interviewsFor(d, teacher);
             const blocks = blocksFor(d, teacher);
+            const pauses = pausesFor(d, teacher, state.studentId);
             const fullBlocked = blocks.some(isFullDayBlock);
 
             const displayPills = lessons.slice(0, 3);
             const moreCount = lessons.length - displayPills.length;
 
             return `
-              <div class="cc-month-cell ${isOther ? 'is-other-month' : ''} ${isChosen ? 'is-chosen' : ''} ${isToday ? 'is-today' : ''} ${fullBlocked ? 'is-blocked' : ''}" data-action="calOpenDay" data-date="${d}">
-                <div class="cc-month-cell-header">
+              <div class="cc-month-cell ${isOther ? 'is-other-month' : ''} ${isChosen ? 'is-chosen' : ''} ${isToday ? 'is-today' : ''} ${fullBlocked ? 'is-blocked' : ''}" data-action="calV9OpenDayMenu" data-date="${d}">
+                <div class="cc-month-cell-header" data-action="calV9OpenDayMenu" data-date="${d}">
                   <span class="cc-day-num">${parse(d).getDate()}</span>
-                  ${blocks.length ? `<span style="font-size:10px;color:var(--cc-block-text);font-weight:600;" title="${safe(blocks[0].reason)}">${safe(blocks[0].reason.slice(0, 8))}</span>` : ''}
+                  <button type="button" class="cc-day-menu-btn" data-action="calV9OpenDayMenu" data-date="${d}" title="Ações do dia (+ Bloqueio, + Pausa)">+</button>
+                  ${blocks.length ? `<span class="cc-month-block-badge" data-action="calBlockDetail" data-id="${blocks[0].id}" style="font-size:10px;color:var(--cc-block-text);font-weight:600;cursor:pointer;" title="${safe(blocks[0].reason)}">${safe(blocks[0].reason.length > 14 ? blocks[0].reason.slice(0, 13) + '…' : blocks[0].reason)}</span>` : ''}
                 </div>
+
+                ${pauses.map((p) => `
+                  <span class="cc-pause-pill" data-action="calPauseDetail" data-id="${p.id}" title="Pausa: ${safe(p.student_name)} - ${safe(p.reason)}">
+                    ⏸ ${safe(p.student_name)}
+                  </span>
+                `).join('')}
 
                 ${displayPills.map((l) => {
                   const statusCls = `cc-status-${l.status}`;
@@ -994,8 +1046,28 @@ export function createCalendarV9({
 
   // --- Day View ---
   function renderDayView() {
+    const d = state.selected || today();
+    const teacher = selectedTeacher();
+    const pauses = pausesFor(d, teacher, state.studentId);
+
     return `
       <div style="background:var(--cc-bg);border:1px solid var(--cc-border);border-radius:10px;padding:20px;">
+        <div class="cc-day-actions-bar">
+          <button type="button" class="btn mini light" data-action="calDayMenuNewBlock" data-date="${d}">${v6.iconSvg ? v6.iconSvg('lock', 14) : '🔒'} + Novo bloqueio</button>
+          <button type="button" class="btn mini light" data-action="calDayMenuNewPause" data-date="${d}">⏸ + Pausa do aluno</button>
+          <button type="button" class="btn mini light" data-action="calDayMenuNewOneOff" data-date="${d}">+ Horário avulso</button>
+        </div>
+
+        ${pauses.map((p) => `
+          <div class="cc-pause-alert-card">
+            <div class="cc-pause-alert-info">
+              <strong>⏸ Aluno em pausa: ${safe(p.student_name)}</strong>
+              <small>${safe(p.reason)} · De ${dateBR(p.from)} a ${dateBR(p.to)} (${p.affected_count || 0} aula(s) empurrada(s))</small>
+            </div>
+            <button type="button" class="btn mini light" data-action="calPauseDetail" data-id="${p.id}">Ver detalhes</button>
+          </div>
+        `).join('')}
+
         ${v6.dayView ? v6.dayView() : '<p class="muted">Nenhuma aula para o dia selecionado.</p>'}
       </div>
     `;
@@ -1010,6 +1082,7 @@ export function createCalendarV9({
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-absent-bg);border-color:var(--cc-absent-border);"></span> Falta (consumida)</span>
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-pending-bg);border-color:var(--cc-pending-border);"></span> A reagendar</span>
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border);"></span> Reposição</span>
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-pause-bg);border-color:var(--cc-pause-border);"></span> Pausa do aluno</span>
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border);"></span> Bloqueio/Recesso</span>
       </footer>
     `;
@@ -1043,6 +1116,10 @@ export function createCalendarV9({
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border);width:20px;height:20px;"></span>
               <div><strong>Reposição</strong>: aula compensatória de falta ou cancelamento.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-pause-bg);border-color:var(--cc-pause-border);width:20px;height:20px;"></span>
+              <div><strong>Pausa do aluno</strong>: período de ausência que empurra as aulas para o fim do pacote sem custo.</div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border);width:20px;height:20px;"></span>
@@ -1161,6 +1238,7 @@ export function createCalendarV9({
             const isChosen = d === selDate;
             const dayLessons = allLessons.filter((l) => l.date === d);
             const blocks = blocksFor(d);
+            const pauses = pausesFor(d, null, profile.id);
             const fullBlocked = blocks.some(isFullDayBlock);
 
             const displayPills = dayLessons.slice(0, 3);
@@ -1168,10 +1246,17 @@ export function createCalendarV9({
 
             return `
               <div class="cc-month-cell ${isOther ? 'is-other-month' : ''} ${isChosen ? 'is-chosen' : ''} ${isToday ? 'is-today' : ''} ${fullBlocked ? 'is-blocked' : ''}">
-                <div class="cc-month-cell-header">
+                <div class="cc-month-cell-header" data-action="calProfileCalSelectDay" data-date="${d}">
                   <span class="cc-day-num">${parse(d).getDate()}</span>
+                  <button type="button" class="cc-day-menu-btn" data-action="calV9OpenDayMenu" data-date="${d}" title="Ações do dia (+ Bloqueio, + Pausa)">+</button>
                   ${blocks.length ? `<span style="font-size:10px;color:var(--cc-block-text);font-weight:600;" title="${safe(blocks[0].reason)}">${safe(blocks[0].reason.slice(0, 8))}</span>` : ''}
                 </div>
+
+                ${pauses.map((p) => `
+                  <span class="cc-pause-pill" data-action="calPauseDetail" data-id="${p.id}" title="Pausa: ${safe(p.reason)}">
+                    ⏸ Pausa (${safe(p.reason)})
+                  </span>
+                `).join('')}
 
                 ${displayPills.map((l) => {
                   const statusCls = `cc-status-${l.status}`;
@@ -1319,6 +1404,16 @@ export function createCalendarV9({
       }
       return;
     }
+    if (name === 'calV9OpenDayMenu') {
+      const targetDate = element.dataset.date || state.selected;
+      if (v6.openDayMenu) return v6.openDayMenu(targetDate);
+      return;
+    }
+    if (name === 'calV9NewPause') {
+      const targetDate = element.dataset.date || state.selected;
+      if (v6.newStudentPauseModal) return v6.newStudentPauseModal(state.studentId, targetDate);
+      return;
+    }
 
     // Default to delegating to v6 action
     return v6.action(name, element, event);
@@ -1329,6 +1424,7 @@ export function createCalendarV9({
     window.calendarV9 = {
       setMode,
       setPeriod,
+      setDate,
       setStudentMode,
       clearStudentMode,
       getState: () => state,
@@ -1342,6 +1438,7 @@ export function createCalendarV9({
     action,
     setMode,
     setPeriod,
+    setDate,
     setStudentMode,
     clearStudentMode,
     loadYearSummary,

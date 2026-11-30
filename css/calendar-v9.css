@@ -1085,3 +1085,145 @@
     width: 100%;
   }
 }
+
+/* ==============================================================================
+   Fase 3: Pausas do Aluno e Manipulação Direta no Calendário
+   ============================================================================== */
+.cc-pause-pill {
+  display: block;
+  background: var(--cc-pause-bg);
+  border: 1px solid var(--cc-pause-border);
+  color: var(--cc-pause-text);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  margin-bottom: 2px;
+}
+.cc-pause-pill:hover {
+  filter: brightness(0.95);
+}
+
+.cc-pause-banner {
+  display: flex;
+  align-items: center;
+  background: var(--cc-pause-bg);
+  border: 1px solid var(--cc-pause-border);
+  color: var(--cc-pause-text);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-pause-banner:hover {
+  filter: brightness(0.95);
+}
+
+.cc-pause-row {
+  background: var(--cc-pause-bg);
+  border-bottom: 1px solid var(--cc-border);
+}
+
+.cc-pause-alert-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--cc-pause-bg);
+  border: 1px solid var(--cc-pause-border);
+  color: var(--cc-pause-text);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.cc-pause-alert-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cc-day-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.cc-day-menu-btn {
+  opacity: 0.6;
+  background: none;
+  border: 1px solid var(--cc-border);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+  padding: 1px 5px;
+  cursor: pointer;
+  color: var(--cc-text);
+  margin-left: 4px;
+}
+.cc-day-menu-btn:hover {
+  opacity: 1;
+  background: var(--cc-primary-light);
+  border-color: var(--cc-primary);
+  color: var(--cc-primary);
+}
+
+.cc-day-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--cc-border);
+}
+.cc-day-menu-section {
+  margin-top: 16px;
+}
+.cc-day-menu-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cc-day-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--bg-card, #f8fafc);
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+}
+.cc-day-menu-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cc-day-menu-item-info strong {
+  font-size: 13px;
+}
+.cc-day-menu-item-info small {
+  color: var(--cc-muted);
+  font-size: 12px;
+}
+.cc-day-menu-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.danger-text {
+  color: var(--cc-absent-border, #ef4444) !important;
+}
+

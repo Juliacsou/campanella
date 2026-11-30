@@ -1,5 +1,5 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.1';
-import {createCalendarV9} from './calendar-v9.js?v=8.8.1';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.2';
+import {createCalendarV9} from './calendar-v9.js?v=8.8.2';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -38,7 +38,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const navIcon=(name)=>typeof iconSvg==='function'?iconSvg(name,18):'<svg class="camp-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
  function adminNav(){return `<aside class="cal-secondary-sidebar"><h2>Calendário</h2><nav aria-label="Áreas do calendário">${navItems.filter(([id])=>id!=='settings').map(([id,icon,label])=>`<button type="button" class="${state.page===id?'active':''}" data-action="calTeacherPage" data-page="${id}"><span class="cal-nav-icon" aria-hidden="true">${navIcon(icon)}</span>${label}</button>`).join('')}</nav></aside>`;}
  const weekRangeLabel=(start)=>`${dateBR(start)} · ${dateBR(shift(start,6))}`;
- const data=()=>state.snapshot||{teachers:[],slots:[],blocks:[],lessons:[],interviews:[],students:[],teacher_access:[],roster:[]};
+ const data=()=>state.snapshot||{teachers:[],slots:[],blocks:[],lessons:[],interviews:[],students:[],teacher_access:[],roster:[],pauses:[]};
  const studentForContract=(id)=>data().students.find(x=>x.contract_id===id);
  const studentForStudentId=(id)=>data().students.find(x=>x.student_id===id);
  const classForContract=(id)=>data().lessons.filter(x=>x.contract_id===id && x.status!=='cancelled').sort((a,b)=>(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||String(a.time||'').localeCompare(String(b.time||'')));
@@ -57,6 +57,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const sessionsFor=(date,teacher=null)=>data().lessons.filter(l=>l.date===date&&(!teacher||l.teacher_id===teacher)&&l.status!=='cancelled').sort((a,b)=>niceTime(a.time).localeCompare(niceTime(b.time)));
  const interviewsFor=(date,teacher=null)=>(data().interviews||[]).filter(a=>a.date===date&&(!teacher||a.teacher_id===teacher)&&['scheduled','completed'].includes(a.state)).sort((a,b)=>niceTime(a.time).localeCompare(niceTime(b.time)));
  const blocksFor=(date,teacher=null)=>data().blocks.filter(b=>date>=b.from&&date<=b.to&&(!teacher||!b.teacher_id||b.teacher_id===teacher));
+ const pausesFor=(date,teacher=null,student=null)=>(data().pauses||[]).filter(p=>{const from=p.from||p.start_date;const to=p.to||p.end_date;return date>=from&&date<=to&&(!teacher||!p.teacher_id||p.teacher_id===teacher)&&(!student||p.student_id===student);});
  const startOfWeek=(s)=>shift(s,-parse(s).getDay());
  const monthBounds=()=>{const start=iso(new Date(parse(state.selected).getFullYear(),parse(state.selected).getMonth(),1));return {p_from:shift(start,-35),p_to:shift(monthShift(start,2),-1)};};
 
@@ -65,13 +66,17 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const args={p_school:school(),...monthBounds(),p_teacher:teacherMode()?ui.teacherId:null};
   state.loading=true;
   try {
-   const [snap,roster]=await Promise.all([
+   const [snap,roster,pauses]=await Promise.all([
     call('calendar_overview',args),
-    call('calendar_weekly_roster',{p_school:school(),p_teacher:teacherMode()?ui.teacherId:null}).catch(err=>{console.warn('Grade de alunos requer SQL V6.6',err.message);return [];})
+    call('calendar_weekly_roster',{p_school:school(),p_teacher:teacherMode()?ui.teacherId:null}).catch(err=>{console.warn('Grade de alunos requer SQL V6.6',err.message);return [];}),
+    call('calendar_list_student_pauses',{p_school:school(),p_student:null,p_from:null,p_to:null}).catch(err=>{console.warn('Pausas do aluno requer SQL v8.8.2',err.message);return [];})
    ]);
    state.snapshot=snap;
    state.snapshotSchool=school();
-   if(state.snapshot)state.snapshot.roster=Array.isArray(roster)?roster:[];
+   if(state.snapshot){
+    state.snapshot.roster=Array.isArray(roster)?roster:[];
+    state.snapshot.pauses=Array.isArray(pauses)?pauses:[];
+   }
   }
   finally{state.loading=false;}
  }
@@ -728,8 +733,200 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   showModal(`<div class="eyebrow">Entrevista Comercial · Lead</div><h2>${safe(iv.student_name||'Lead')}</h2><div class="detail-grid"><div class="detail-item"><span>Data</span><strong>${safe(weekNames[parse(iv.date).getDay()])}, ${dateBR(iv.date)}</strong></div><div class="detail-item"><span>Horário</span><strong>${safe(niceTime(iv.time))} (${Number(iv.duration||30)} min)</strong></div><div class="detail-item"><span>Professor designado</span><strong>${safe(teacherName(iv.teacher_id))}</strong></div><div class="detail-item"><span>Serviço de interesse</span><strong>${safe(iv.service||'—')}</strong></div><div class="detail-item"><span>Telefone</span><strong>${safe(iv.phone||'—')}</strong></div><div class="detail-item"><span>Status</span><strong>${iv.state==='completed'?'Entrevista realizada':'Entrevista agendada'}</strong></div></div>${iv.note?`<p class="form-note" style="margin-top:12px"><strong>Observação:</strong> ${safe(iv.note)}</p>`:''}<div class="form-footer"><button class="btn ghost" type="button" data-action="close">Fechar</button>${wa?`<a class="btn light" href="${safeAttr(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''}${!teacherMode()&&typeof openLead==='function'?control('calOpenInterviewLead','Abrir lead / Ficha inicial',`data-id="${safeAttr(iv.lead_id)}"`,'light'):''}${iv.state==='scheduled'?control('calCompleteInterview','Marcar entrevista como realizada',`data-id="${safeAttr(iv.id)}"`,''):''}</div>`);
  }
  function lessonDetail(id){
-  const l=data().lessons.find(x=>x.id===id);if(!l)throw new Error('Aula não encontrada');
-  showModal(`<div class="eyebrow">Aula ${l.lesson_number} de ${safe(l.total||'?')}</div><h2>${safe(l.student_name)}</h2><div class="detail-grid"><div class="detail-item"><span>Data</span><strong>${escapeDate(l.date)}</strong></div><div class="detail-item"><span>Horário</span><strong>${safe(niceTime(l.time)||'A definir')}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(teacherName(l.teacher_id))}</strong></div><div class="detail-item"><span>Status</span><strong>${safe(textStatus(l.status))}</strong></div></div><div class="form-footer"><button class="btn ghost" data-action="close">Fechar</button>${['scheduled','needs_reschedule'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${l.id}"`,'ghost'):''}${['scheduled','needs_reschedule'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${l.id}"`):''}${l.status==='scheduled'?control('calRecord','Registrar aula',`data-id="${l.id}"`,''):''}</div>`);
+  const l=data().lessons.find(x=>x.id===id)||lessonById(id);if(!l)throw new Error('Aula não encontrada');
+  const isDone=l.status==='completed';
+  const isCancelled=l.status==='cancelled';
+  showModal(`<div class="eyebrow">Aula ${l.lesson_number} de ${safe(l.total||'?')}</div><h2>${safe(l.student_name)}</h2><div class="detail-grid"><div class="detail-item"><span>Data</span><strong>${escapeDate(l.date)}</strong></div><div class="detail-item"><span>Horário</span><strong>${safe(niceTime(l.time)||'A definir')}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(teacherName(l.teacher_id))}</strong></div><div class="detail-item"><span>Status</span><strong>${safe(textStatus(l.status))}</strong></div></div><div class="form-footer" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button class="btn ghost" type="button" data-action="close">Fechar</button>${!isDone&&!isCancelled?control('calCancelLesson','Cancelar aula',`data-id="${l.id}"`,'ghost'):''}${!isDone?control('calDeleteLesson','Excluir aula',`data-id="${l.id}"`,'danger'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${l.id}"`,'ghost'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${l.id}"`):''}${l.status==='scheduled'?control('calRecord','Registrar aula',`data-id="${l.id}"`,''):''}</div>`);
+ }
+ function pauseDetail(id){
+  const p=(data().pauses||[]).find(x=>x.id===id);
+  if(!p)throw new Error('Pausa não encontrada.');
+  const from=p.from||p.start_date;
+  const to=p.to||p.end_date;
+  const count=p.affected_count||0;
+  const lessons=Array.isArray(p.affected_lessons)?p.affected_lessons:[];
+  const lessonsMarkup=lessons.length?`
+   <div style="margin-top:16px;">
+    <h4 style="margin:0 0 8px 0;font-size:13px;color:var(--text-secondary,#475569)">Aulas empurradas para o final do cronograma (${lessons.length}):</h4>
+    <div class="table-wrap">
+     <table class="data-table">
+      <thead><tr><th>Aula</th><th>Data original</th><th>Horário</th></tr></thead>
+      <tbody>
+       ${lessons.map(l=>`<tr><td><b>Aula #${safe(l.lesson_number)}</b></td><td>${escapeDate(l.date)}</td><td>${safe(l.time||'—')}</td></tr>`).join('')}
+      </tbody>
+     </table>
+    </div>
+   </div>`:
+   `<div style="margin-top:16px;padding:12px;background:var(--bg-card,#f8fafc);border-radius:6px;color:var(--muted,#64748b);font-size:13px;">Nenhuma aula precisou ser movida por esta pausa.</div>`;
+
+  showModal(`
+   <div class="eyebrow">Calendário de aulas · Pausa do aluno</div>
+   <h2>${safe(p.student_name)}</h2>
+   <div class="detail-grid">
+    <div class="detail-item"><span>Período</span><strong>${escapeDate(from)} a ${escapeDate(to)}</strong></div>
+    <div class="detail-item"><span>Motivo</span><strong>${safe(p.reason)}</strong></div>
+    <div class="detail-item"><span>Professor</span><strong>${safe(p.teacher_name||teacherName(p.teacher_id))}</strong></div>
+    <div class="detail-item"><span>Aulas afetadas</span><strong>${count>0?count+' aula(s)':(lessons.length?lessons.length+' aula(s)':'Nenhuma')}</strong></div>
+   </div>
+   ${lessonsMarkup}
+   <div class="form-footer" style="margin-top:20px;display:flex;justify-content:space-between">
+    <button type="button" class="btn ghost" data-action="close">Fechar</button>
+    ${control('calCancelStudentPause','Cancelar esta pausa',`data-id="${p.id}"`,'danger')}
+   </div>
+  `);
+ }
+ function newStudentPauseModal(studentId=null,defaultDate=null){
+  const tId=teacherMode()?ui.teacherId:selectedTeacher();
+  const students=data().students.filter(s=>!tId||s.teacher_id===tId);
+  const chosenStudent=studentId||state.studentId||(students.length===1?(students[0].student_id||students[0].id):null);
+  const dateStart=defaultDate||today();
+  const dateEnd=defaultDate||shift(dateStart,7);
+
+  showModal(`
+   <div class="eyebrow">Calendário · Nova pausa</div>
+   <h2>Pausa do aluno</h2>
+   <p class="modal-intro">Cadastre o período em que o aluno estará ausente (férias, viagem, atestado médico). <b>As aulas do período serão empurradas para o final do pacote</b> sem custo adicional nem perda de aulas.</p>
+   <form id="calStudentPauseForm">
+    <div class="form-grid">
+     <label class="field wide">
+      <span>Aluno</span>
+      ${chosenStudent&&studentId ? `
+       <select disabled>
+        ${students.map(s=>{const sid=s.student_id||s.id;return `<option value="${sid}" ${sid===chosenStudent?'selected':''}>${safe(s.name||s.full_name)}</option>`;}).join('')}
+       </select>
+       <input type="hidden" name="student_id" value="${safeAttr(chosenStudent)}">
+      ` : `
+       <select name="student_id" required>
+        <option value="">Selecione o aluno...</option>
+        ${students.map(s=>{const sid=s.student_id||s.id;return `<option value="${sid}" ${sid===chosenStudent?'selected':''}>${safe(s.name||s.full_name)}</option>`;}).join('')}
+       </select>
+      `}
+     </label>
+     <label class="field">
+      <span>Data de início</span>
+      <input name="from" type="date" value="${safeAttr(dateStart)}" required>
+     </label>
+     <label class="field">
+      <span>Data de término</span>
+      <input name="to" type="date" value="${safeAttr(dateEnd)}" required>
+     </label>
+     <label class="field wide">
+      <span>Motivo / Justificativa</span>
+      <input name="reason" type="text" maxlength="140" placeholder="Ex.: Viagem em família, cirurgia, recesso" required>
+     </label>
+    </div>
+    <div style="margin-top:12px;padding:12px;background:var(--bg-card,#f8fafc);border-radius:6px;font-size:12px;color:var(--muted,#64748b);">
+     <strong>Como funciona a pausa:</strong>
+     <ul style="margin:6px 0 0 18px;padding:0;">
+      <li>Em pacotes de aulas, as aulas que caem no período são realocadas automaticamente nos horários habituais do aluno após a última aula do contrato.</li>
+      <li>Em matrículas por recorrência mensal, as aulas do período são canceladas.</li>
+      <li>Se cancelar a pausa posteriormente, as aulas já empurradas permanecem preservadas no fim do pacote.</li>
+     </ul>
+    </div>
+    <div class="form-footer" style="margin-top:16px;">
+     <button type="button" class="btn ghost" data-action="close">Cancelar</button>
+     <button type="submit" class="btn">Confirmar pausa do aluno</button>
+    </div>
+   </form>
+  `);
+ }
+ function openDayMenu(date){
+  const d=date||state.selected||today();
+  const dt=parse(d);
+  const teacher=selectedTeacher();
+  const lessons=sessionsFor(d,teacher);
+  const blocks=blocksFor(d,teacher);
+  const pauses=pausesFor(d,teacher,state.studentId);
+  const dayName=weekNames[dt.getDay()];
+  const dateFormatted=dateBR(d);
+
+  showModal(`
+   <div class="eyebrow">Ações do calendário</div>
+   <h2>${safe(dayName)}, ${dateFormatted}</h2>
+   
+   <div class="cc-day-menu-actions">
+    <button type="button" class="btn light" data-action="calDayMenuNewBlock" data-date="${d}">
+     ${navIcon('lock')} + Novo bloqueio
+    </button>
+    <button type="button" class="btn light" data-action="calDayMenuNewPause" data-date="${d}">
+     ⏸ + Pausa do aluno
+    </button>
+    <button type="button" class="btn light" data-action="calDayMenuNewOneOff" data-date="${d}">
+     ${navIcon('plus')} + Horário avulso
+    </button>
+   </div>
+
+   <div class="cc-day-menu-section" style="margin-top:20px;">
+    <h3 style="font-size:14px;font-weight:700;margin-bottom:8px;color:var(--text-color);">Aulas agendadas (${lessons.length})</h3>
+    ${lessons.length ? `
+     <div class="cc-day-menu-items">
+      ${lessons.map(l=>{
+       const isDone=l.status==='completed';
+       const isCancelled=l.status==='cancelled';
+       return `
+        <div class="cc-day-menu-item">
+         <div class="cc-day-menu-item-info">
+          <strong>${safe(niceTime(l.time))} · ${safe(l.student_name)}</strong>
+          <small>Aula #${l.lesson_number} · ${Number(l.duration||60)} min · <span class="pill pill-${l.status==='completed'?'signed':l.status==='needs_reschedule'?'warning':'neutral'}">${safe(textStatus(l.status))}</span></small>
+         </div>
+         <div class="cc-day-menu-item-actions">
+          <button type="button" class="btn mini light" data-action="calLesson" data-id="${l.id}">Detalhes</button>
+          ${!isDone && !isCancelled ? `<button type="button" class="btn mini light" data-action="calReschedule" data-id="${l.id}">Reagendar</button>` : ''}
+          ${l.status==='scheduled' ? `<button type="button" class="btn mini" data-action="calRecord" data-id="${l.id}">Registrar</button>` : ''}
+          ${!isDone && !isCancelled ? `<button type="button" class="btn mini ghost danger-text" data-action="calCancelLesson" data-id="${l.id}" title="Cancelar aula">✕</button>` : ''}
+          ${!isDone ? `<button type="button" class="btn mini ghost danger-text" data-action="calDeleteLesson" data-id="${l.id}" title="Excluir aula">🗑</button>` : ''}
+         </div>
+        </div>
+       `;
+      }).join('')}
+     </div>
+    ` : `<p class="muted" style="font-size:13px;margin:4px 0 12px 0;">Nenhuma aula agendada para este dia.</p>`}
+   </div>
+
+   ${blocks.length ? `
+    <div class="cc-day-menu-section" style="margin-top:16px;">
+     <h3 style="font-size:14px;font-weight:700;margin-bottom:8px;color:var(--text-color);">Bloqueios ativos (${blocks.length})</h3>
+     <div class="cc-day-menu-items">
+      ${blocks.map(b=>`
+       <div class="cc-day-menu-item">
+        <div class="cc-day-menu-item-info">
+         <strong>🔒 ${safe(b.reason)}</strong>
+         <small>${b.start_time ? niceTime(b.start_time)+'–'+niceTime(b.end_time) : 'Dia inteiro'} · De ${dateBR(b.from||b.start_date)} a ${dateBR(b.to||b.end_date)}</small>
+        </div>
+        <div class="cc-day-menu-item-actions">
+         <button type="button" class="btn mini light" data-action="calBlockDetail" data-id="${b.id}">Ver</button>
+         <button type="button" class="btn mini danger" data-action="calCancelBlock" data-id="${b.id}">Excluir bloqueio</button>
+        </div>
+       </div>
+      `).join('')}
+     </div>
+    </div>
+   ` : ''}
+
+   ${pauses.length ? `
+    <div class="cc-day-menu-section" style="margin-top:16px;">
+     <h3 style="font-size:14px;font-weight:700;margin-bottom:8px;color:var(--text-color);">Pausas de alunos (${pauses.length})</h3>
+     <div class="cc-day-menu-items">
+      ${pauses.map(p=>`
+       <div class="cc-day-menu-item">
+        <div class="cc-day-menu-item-info">
+         <strong>⏸ ${safe(p.student_name)}</strong>
+         <small>${safe(p.reason)} · De ${dateBR(p.from||p.start_date)} a ${dateBR(p.to||p.end_date)} (${p.affected_count||0} aula(s) empurrada(s))</small>
+        </div>
+        <div class="cc-day-menu-item-actions">
+         <button type="button" class="btn mini light" data-action="calPauseDetail" data-id="${p.id}">Ver</button>
+         <button type="button" class="btn mini danger" data-action="calCancelStudentPause" data-id="${p.id}">Excluir pausa</button>
+        </div>
+       </div>
+      `).join('')}
+     </div>
+    </div>
+   ` : ''}
+
+   <div class="form-footer" style="margin-top:20px;">
+    <button type="button" class="btn ghost" data-action="close">Fechar</button>
+   </div>
+  `);
  }
  function lessonById(id){return data().lessons.find(l=>l.id===id)||state.studentProfile?.contracts?.flatMap(c=>(c.lessons||[]).map(l=>({...l,lesson_number:l.number,student_name:c.kind==='dupla'?(c.student_name||state.studentProfile.name):state.studentProfile.name,contract_id:c.id,total:c.total}))).find(l=>l.id===id);}
  function scheduleForContract(contract){
@@ -993,6 +1190,46 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   }
   if(name==='calNewBlock')return newBlock();
   if(name==='calLesson')return lessonDetail(id);
+  if(name==='calCancelLesson'){
+   if(typeof finishBusy==='function')finishBusy();
+   const l=data().lessons.find(x=>x.id===id)||lessonById(id);
+   const msg=`Deseja cancelar a aula ${l?`#${l.lesson_number} de ${l.student_name}`:''}? A aula será marcada como cancelada e desocupará o horário.`;
+   if(!await window.campanellaConfirm(msg,'Cancelar aula','Confirmar cancelamento'))return;
+   if(typeof startBusy==='function')startBusy();
+   await call('calendar_cancel_lesson',{p_lesson:id,p_reason:'Cancelada pelo professor'});
+   closeModal();
+   toast('Aula cancelada com sucesso.');
+   return reload();
+  }
+  if(name==='calDeleteLesson'){
+   if(typeof finishBusy==='function')finishBusy();
+   const l=data().lessons.find(x=>x.id===id)||lessonById(id);
+   const msg=`Deseja EXCLUIR DEFINITIVAMENTE a aula ${l?`#${l.lesson_number} de ${l.student_name}`:''}? O registro e histórico desta aula serão apagados do sistema.`;
+   if(!await window.campanellaConfirm(msg,'Excluir aula','Excluir'))return;
+   if(typeof startBusy==='function')startBusy();
+   await call('calendar_delete_lesson',{p_lesson:id});
+   closeModal();
+   toast('Aula excluída com sucesso.');
+   return reload();
+  }
+  if(name==='calPauseDetail')return pauseDetail(id);
+  if(name==='calCancelStudentPause'){
+   if(typeof finishBusy==='function')finishBusy();
+   const rawList=data().pauses||[];
+   const p=rawList.find(x=>x.id===id);
+   const msg=`Cancelar a pausa de ${p?.student_name||'aluno'} (de ${p?dateBR(p.from):''} a ${p?dateBR(p.to):''})? Atenção: as aulas já empurradas para o final do pacote serão mantidas no fim do cronograma.`;
+   if(!await window.campanellaConfirm(msg,'Cancelar pausa do aluno','Confirmar cancelamento'))return;
+   if(typeof startBusy==='function')startBusy();
+   await call('calendar_cancel_student_pause',{p_pause:id});
+   closeModal();
+   toast('Pausa cancelada com sucesso. Aulas mantidas no fim do cronograma.');
+   return reload();
+  }
+  if(name==='calNewStudentPause')return newStudentPauseModal(element.dataset.student||null, element.dataset.date||null);
+  if(name==='calDayMenu'||name==='calOpenDayMenu')return openDayMenu(element.dataset.date);
+  if(name==='calDayMenuNewBlock')return newBlock(element.dataset.date||today(), element.dataset.date||today(), selectedTeacher());
+  if(name==='calDayMenuNewPause')return newStudentPauseModal(state.studentId, element.dataset.date||today());
+  if(name==='calDayMenuNewOneOff')return newSlot({kind:'single',date:element.dataset.date||today()});
   if(name==='calInterview')return interviewDetail(id);
   if(name==='calOpenInterviewLead'){if(typeof openLead==='function')return openLead(id);return;}
   if(name==='calCompleteInterview'){if(!await window.campanellaConfirm('Confirmar que a entrevista com este lead foi realizada?','Concluir entrevista','Confirmar realização'))return;await call('calendar_complete_interview',{p_appointment:id});closeModal();toast('Entrevista marcada como realizada.');return reload();}
@@ -1234,6 +1471,32 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    await call('calendar_record_lesson',{p_lesson:f.dataset.id,p_status:f.elements.status.value,p_note:f.elements.note.value});
    closeModal();toast('Resultado da aula registrado.');return reload();
   }
+  if(f.id==='calStudentPauseForm'){
+   const v=f.elements;
+   const stId=(v.student_id?.value||(v.student_id instanceof NodeList||Array.isArray(v.student_id)?Array.from(v.student_id).map(e=>e.value).find(Boolean):'')||f.querySelector('[name="student_id"]')?.value||'').trim();
+   const from=v.from.value;
+   const to=v.to.value;
+   const reason=(v.reason.value||'').trim();
+   if(!stId)throw new Error('Selecione o aluno.');
+   if(!from||!to||to<from)throw new Error('Confira o período de início e término da pausa.');
+   if(reason.length<2)throw new Error('Descreva o motivo da pausa (mínimo 2 caracteres).');
+
+   if(typeof startBusy==='function')startBusy();
+   const res=await call('calendar_create_student_pause',{
+    p_school:school(),
+    p_student:stId,
+    p_from:from,
+    p_to:to,
+    p_reason:reason
+   });
+   closeModal();
+   const count=res?.affected_count??0;
+   const msg=res?.mode==='recurrence'
+     ? `Pausa criada. ${count} aula(s) cancelada(s) durante o período.`
+     : `Pausa criada com sucesso! ${count} aula(s) empurrada(s) para o final do contrato sem perder aulas.`;
+   toast(msg);
+   return reload();
+  }
   throw new Error('Formulário desconhecido do calendário');
  }
  v9 = createCalendarV9({
@@ -1253,7 +1516,13 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    newBlock: (df, dt, dtc) => newBlock(df, dt, dtc),
    blockDetail: (id) => blockDetail(id),
    lessonDetail: (id) => lessonDetail(id),
-   interviewDetail: (id) => interviewDetail(id)
+   interviewDetail: (id) => interviewDetail(id),
+   openDayMenu: (date) => openDayMenu(date),
+   newStudentPauseModal: (stId, dt) => newStudentPauseModal(stId, dt),
+   pauseDetail: (id) => pauseDetail(id),
+   pausesFor: (dt, tc, st) => pausesFor(dt, tc, st),
+   getSelected: () => state.selected,
+   setSelected: (d) => { state.selected = d; }
   }
  });
 
@@ -1261,6 +1530,8 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   inviteLanding,getFormPicker,updateFormPicker,slotIdForSchedule,autoPreview,applyTerms,hasAccess,action,change,submit,refresh:reload,adminNav,
   getOnboardingSnapshot:()=>state.snapshot,studentSchedulePicker,studentSlotChoices,computeBulkSlotPlan,
   studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
+  openDayMenu,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
+  getSelected:()=>state.selected,setSelected:(d)=>{state.selected=d;},
   dayView,weekView,monthView,selectedTeacher:()=>selectedTeacher(),v9,
   async updateTeacherProfile(name){const n=String(name||'').trim();if(n.length<2||n.length>120)throw new Error('Informe um nome válido.');await call('calendar_update_my_teacher_name',{p_school:school(),p_name:n});await load();}};
 }
