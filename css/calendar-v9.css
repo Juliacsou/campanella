@@ -811,3 +811,277 @@
     right: 0;
   }
 }
+
+/* ==============================================================================
+   Fase 2 (v8.8.1) — Busca de Aluno, Painel Lateral e Calendário do Perfil
+   ============================================================================== */
+
+/* Combobox Search & Results Dropdown */
+.cc-search-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.cc-search-input {
+  width: 160px;
+  min-height: 30px;
+  font-size: 13px;
+  border-radius: 6px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-bg);
+  color: var(--cc-text);
+  padding: 4px 10px;
+  transition: width 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.cc-search-input:focus {
+  width: 200px;
+  border-color: var(--cc-primary);
+  box-shadow: 0 0 0 2px var(--cc-primary-light);
+  outline: none;
+}
+.cc-search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--cc-bg);
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  z-index: 200;
+  padding: 4px 0;
+}
+.cc-search-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--cc-border);
+  transition: background 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cc-search-item:last-child {
+  border-bottom: none;
+}
+.cc-search-item:hover, .cc-search-item.selected {
+  background: var(--cc-primary-light);
+}
+.cc-search-item-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cc-text);
+}
+.cc-search-item-sub {
+  font-size: 11px;
+  color: var(--cc-muted);
+}
+.cc-search-empty {
+  padding: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+/* Student Mode Toolbar Chip */
+.cc-student-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--cc-primary-light);
+  border: 1px solid var(--cc-primary);
+  color: var(--cc-primary);
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cc-student-chip strong {
+  color: var(--cc-text);
+}
+.cc-chip-clear {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+.cc-chip-clear:hover {
+  background: rgba(99, 102, 241, 0.2);
+}
+
+/* Workspace Layout with Side Panel */
+.cc-workspace-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  width: 100%;
+}
+.cc-workspace-layout .cc-main-area {
+  flex: 1;
+  min-width: 0;
+}
+.has-drawer .cc-year-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+/* Student Side Drawer / Panel */
+.cc-student-drawer {
+  width: 360px;
+  flex-shrink: 0;
+  background: var(--cc-bg);
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+.cc-drawer-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-bottom: 1px solid var(--cc-border);
+  padding-bottom: 12px;
+}
+.cc-drawer-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--cc-text);
+}
+.cc-drawer-head .cc-drawer-meta {
+  font-size: 12px;
+  color: var(--cc-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.cc-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cc-drawer-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--cc-muted);
+  letter-spacing: 0.5px;
+}
+.cc-drawer-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cc-drawer-slot-badge {
+  background: var(--bg-body, #f1f5f9);
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--cc-text);
+  font-weight: 500;
+}
+.cc-progress-labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--cc-text);
+  font-weight: 600;
+}
+.cc-progress-track {
+  width: 100%;
+  height: 8px;
+  background: var(--bg-body, #e2e8f0);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+.cc-progress-fill {
+  height: 100%;
+  background: var(--cc-completed-border, #22c55e);
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+.cc-drawer-pending-box {
+  background: var(--cc-pending-bg);
+  border: 1px solid var(--cc-pending-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cc-drawer-pending-box span {
+  font-size: 12px;
+  color: var(--cc-pending-text);
+  font-weight: 600;
+}
+.cc-drawer-next-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cc-drawer-lesson-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--bg-body, #f8fafc);
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.cc-drawer-lesson-main strong {
+  display: block;
+  color: var(--cc-text);
+  font-size: 13px;
+}
+.cc-drawer-lesson-main small {
+  color: var(--cc-muted);
+}
+.cc-drawer-open-btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* Student Profile Calendar Integration */
+.cc-profile-cal-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.cc-profile-tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--cc-border);
+}
+
+@media (max-width: 1024px) {
+  .cc-workspace-layout {
+    flex-direction: column;
+  }
+  .cc-student-drawer {
+    width: 100%;
+  }
+}

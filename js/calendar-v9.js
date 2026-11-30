@@ -1,11 +1,12 @@
 // Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.8.0 — Fase 1: Visões Semana, Mês e Ano
+// Versão 8.8.1 — Fase 2: Busca de Aluno, Painel Lateral e Calendário do Perfil
 
 export function createCalendarV9({
   sb,
   ui,
   db,
   safe,
+  safeAttr,
   dateBR,
   today,
   showModal,
@@ -29,6 +30,12 @@ export function createCalendarV9({
     selected: today(),
     mode: localStorage.getItem('campanella:cal:mode') || (typeof window !== 'undefined' && window.innerWidth < 640 ? 'day' : 'week'),
     teacher: 'all',
+    studentId: null,
+    studentData: null,
+    studentProfile: null,
+    searchQuery: '',
+    searchActiveIndex: -1,
+    searchOpen: false,
     yearCache: {},
     loadingYear: false,
     showLegendModal: false
@@ -57,6 +64,8 @@ export function createCalendarV9({
   const isFullDayBlock = (b) => !b.start_time && !b.end_time;
   const teacherMode = () => ui.role === 'teacher';
   const school = () => ui.schoolId;
+  const textStatus = (s) => ({ scheduled: 'Agendada', completed: 'Realizada', absent_consumed: 'Falta', needs_reschedule: 'A reagendar', reserved: 'Reservada', cancelled: 'Cancelada' }[s] || s);
+  const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
   const startOfWeek = (s) => {
     const d = parse(s);
@@ -76,12 +85,18 @@ export function createCalendarV9({
   const teacherName = (id) => getSnapshot().teachers.find((t) => t.id === id)?.name || db.teachers?.find((t) => t.id === id)?.name || 'Professor';
 
   const sessionsFor = (date, teacher = null) =>
-    getSnapshot().lessons.filter((l) => l.date === date && (!teacher || l.teacher_id === teacher) && l.status !== 'cancelled')
-      .sort((a, b) => niceTime(a.time).localeCompare(niceTime(b.time)));
+    getSnapshot().lessons.filter((l) =>
+      l.date === date &&
+      (!teacher || l.teacher_id === teacher) &&
+      l.status !== 'cancelled' &&
+      (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+    ).sort((a, b) => niceTime(a.time).localeCompare(niceTime(b.time)));
 
-  const interviewsFor = (date, teacher = null) =>
-    (getSnapshot().interviews || []).filter((a) => a.date === date && (!teacher || a.teacher_id === teacher) && ['scheduled', 'completed'].includes(a.state))
+  const interviewsFor = (date, teacher = null) => {
+    if (state.studentId) return [];
+    return (getSnapshot().interviews || []).filter((a) => a.date === date && (!teacher || a.teacher_id === teacher) && ['scheduled', 'completed'].includes(a.state))
       .sort((a, b) => niceTime(a.time).localeCompare(niceTime(b.time)));
+  };
 
   const blocksFor = (date, teacher = null) =>
     getSnapshot().blocks.filter((b) => {
@@ -93,7 +108,7 @@ export function createCalendarV9({
   // Year Summary RPC caller with caching
   async function loadYearSummary(year, force = false) {
     const t = selectedTeacher();
-    const cacheKey = `${school()}_${year}_${t || 'all'}`;
+    const cacheKey = `${school()}_${year}_${t || 'all'}_${state.studentId || 'all'}`;
     if (!force && state.yearCache[cacheKey]) return state.yearCache[cacheKey];
 
     state.loadingYear = true;
@@ -102,7 +117,7 @@ export function createCalendarV9({
         p_school: school(),
         p_year: Number(year),
         p_teacher: t || null,
-        p_student: null
+        p_student: state.studentId || null
       });
       if (error) throw error;
       const map = {};
@@ -152,9 +167,23 @@ export function createCalendarV9({
     });
   }
 
+  // Click outside to close combobox search dropdown
+  if (typeof document !== 'undefined' && !window.__cc_doc_click_bound) {
+    window.__cc_doc_click_bound = true;
+    document.addEventListener('click', (e) => {
+      const box = document.getElementById('calV9SearchBox');
+      if (box && !box.contains(e.target)) {
+        const dropdown = document.getElementById('calV9SearchDropdown');
+        if (dropdown) dropdown.style.display = 'none';
+        state.searchOpen = false;
+      }
+    });
+  }
+
   function setMode(mode) {
     state.mode = mode;
     localStorage.setItem('campanella:cal:mode', mode);
+    syncRouteURL();
     if (mode === 'year') {
       const yr = parse(state.selected).getFullYear();
       loadYearSummary(yr).then(() => {
@@ -191,6 +220,7 @@ export function createCalendarV9({
         loadYearSummary(d.getFullYear());
       }
     }
+    syncRouteURL();
     if (state.mode === 'year') {
       loadYearSummary(parse(state.selected).getFullYear()).then(() => {
         if (teacherMode()) v6.renderCalendar();
@@ -200,6 +230,161 @@ export function createCalendarV9({
       if (teacherMode()) v6.renderCalendar();
       else render();
     }
+  }
+
+  function syncRouteURL() {
+    if (typeof window === 'undefined') return;
+    if (state.studentId) {
+      const targetHash = `#/agenda?aluno=${encodeURIComponent(state.studentId)}&v=${encodeURIComponent(state.mode)}&d=${encodeURIComponent(state.selected)}`;
+      if (window.location.hash !== targetHash) {
+        try { history.replaceState({}, '', window.location.pathname + window.location.search + targetHash); } catch (_) { window.location.hash = targetHash; }
+      }
+    } else if (window.location.hash.startsWith('#/agenda') && window.location.hash.includes('aluno=')) {
+      try { history.replaceState({}, '', window.location.pathname + window.location.search + '#/agenda'); } catch (_) { window.location.hash = '#/agenda'; }
+    }
+  }
+
+  async function setStudentMode(studentId, opts = {}) {
+    if (!studentId) return clearStudentMode();
+    const sList = getSnapshot().students;
+    const found = sList.find((s) => s.student_id === studentId || s.contract_id === studentId) || null;
+    const resolvedId = found?.student_id || studentId;
+    state.studentId = resolvedId;
+    state.studentData = found;
+    state.searchQuery = '';
+    state.searchOpen = false;
+    state.searchActiveIndex = -1;
+    state.mode = opts.mode || 'month';
+    if (opts.date) state.selected = opts.date;
+
+    syncRouteURL();
+
+    // Fetch full student profile asynchronously to populate habitual slots, contracts, done/total
+    try {
+      const profile = await v6.openStudent(studentId, false);
+      state.studentProfile = profile;
+      if (!state.studentData && profile) {
+        state.studentData = {
+          student_id: profile.id,
+          name: profile.name,
+          teacher_id: profile.teacher_id,
+          course: profile.contracts?.[0]?.course || 'Aulas',
+          total: profile.contracts?.reduce((n, c) => n + Number(c.total || 0), 0) || 0,
+          done: profile.contracts?.reduce((n, c) => n + (c.lessons || []).filter((l) => l.status === 'completed' || l.status === 'absent_consumed').length + Number(c.lessons_done_before || 0), 0) || 0,
+          pending: profile.contracts?.reduce((n, c) => n + (c.lessons || []).filter((l) => l.status === 'needs_reschedule').length, 0) || 0
+        };
+      }
+    } catch (err) {
+      console.warn('Could not load student profile for side panel:', err);
+    }
+
+    if (teacherMode()) v6.renderCalendar();
+    else render();
+  }
+
+  function clearStudentMode() {
+    state.studentId = null;
+    state.studentData = null;
+    state.studentProfile = null;
+    state.searchQuery = '';
+    state.searchOpen = false;
+    state.searchActiveIndex = -1;
+    syncRouteURL();
+    if (teacherMode()) v6.renderCalendar();
+    else render();
+  }
+
+  function getSearchMatches(q) {
+    if (!q || q.trim().length < 2) return [];
+    const normalizedQ = norm(q);
+    const teacher = selectedTeacher();
+    const allStudents = getSnapshot().students.filter((s) => !teacher || s.teacher_id === teacher);
+    return allStudents.filter((s) => {
+      const nameMatch = norm(s.name).includes(normalizedQ);
+      const courseMatch = norm(s.course).includes(normalizedQ);
+      return nameMatch || courseMatch;
+    }).slice(0, 8);
+  }
+
+  function renderSearchDropdownItems(q) {
+    const matches = getSearchMatches(q);
+    if (!matches.length) {
+      return `<div class="cc-search-empty">Nenhum aluno encontrado</div>`;
+    }
+    // Strict privacy constraint: NEVER display email or phone in search combobox results!
+    return matches.map((s, idx) => `
+      <div class="cc-search-item ${idx === state.searchActiveIndex ? 'selected' : ''}"
+           role="option"
+           data-action="calV9SelectStudent"
+           data-id="${safeAttr(s.student_id || s.contract_id)}"
+           data-index="${idx}">
+        <div class="cc-search-item-name">${safe(s.name)}</div>
+        <div class="cc-search-item-sub">${safe(teacherName(s.teacher_id))} · ${safe(s.course || 'Aulas')}</div>
+      </div>
+    `).join('');
+  }
+
+  function bindCombobox() {
+    if (typeof document === 'undefined') return;
+    const input = document.getElementById('calV9SearchInput');
+    const dropdown = document.getElementById('calV9SearchDropdown');
+    if (!input || !dropdown || input.__cc_bound) return;
+    input.__cc_bound = true;
+
+    input.addEventListener('input', (e) => {
+      const val = e.target.value;
+      state.searchQuery = val;
+      state.searchActiveIndex = -1;
+      if (!val || val.trim().length < 2) {
+        state.searchOpen = false;
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+        return;
+      }
+      state.searchOpen = true;
+      dropdown.style.display = 'block';
+      dropdown.innerHTML = renderSearchDropdownItems(val);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (!state.searchOpen || dropdown.style.display === 'none') {
+        if (e.key === 'ArrowDown' && input.value.trim().length >= 2) {
+          state.searchOpen = true;
+          dropdown.style.display = 'block';
+          dropdown.innerHTML = renderSearchDropdownItems(input.value);
+        }
+        return;
+      }
+      const items = dropdown.querySelectorAll('.cc-search-item');
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (items.length) {
+          state.searchActiveIndex = (state.searchActiveIndex + 1) % items.length;
+          items.forEach((it, idx) => it.classList.toggle('selected', idx === state.searchActiveIndex));
+          items[state.searchActiveIndex]?.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (items.length) {
+          state.searchActiveIndex = (state.searchActiveIndex - 1 + items.length) % items.length;
+          items.forEach((it, idx) => it.classList.toggle('selected', idx === state.searchActiveIndex));
+          items[state.searchActiveIndex]?.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (state.searchActiveIndex >= 0 && items[state.searchActiveIndex]) {
+          const sid = items[state.searchActiveIndex].dataset.id;
+          setStudentMode(sid);
+        } else if (items.length === 1) {
+          const sid = items[0].dataset.id;
+          setStudentMode(sid);
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        state.searchOpen = false;
+        dropdown.style.display = 'none';
+      }
+    });
   }
 
   function renderFlagBanner() {
@@ -240,6 +425,14 @@ export function createCalendarV9({
       </label>
     `;
 
+    const studentName = state.studentData?.name || state.studentProfile?.name || '';
+    const studentChipMarkup = state.studentId ? `
+      <div class="cc-student-chip">
+        <span>Vendo: <strong>${safe(studentName)}</strong></span>
+        <button type="button" class="cc-chip-clear" data-action="calV9ClearStudent" title="Limpar filtro de aluno">✕</button>
+      </div>
+    ` : '';
+
     return `
       <div class="cc-toolbar">
         <div class="cc-toolbar-left">
@@ -249,6 +442,7 @@ export function createCalendarV9({
             <button type="button" class="btn mini ghost" data-action="calV9Nav" data-dir="next" title="Próximo período (→)">›</button>
           </div>
           <span class="cc-nav-title">${safe(title)}</span>
+          ${studentChipMarkup}
         </div>
 
         <div class="cc-toolbar-center">
@@ -262,7 +456,16 @@ export function createCalendarV9({
 
         <div class="cc-toolbar-right">
           ${teacherSelectMarkup}
-          <input type="text" class="input mini" placeholder="Buscar aluno..." disabled style="opacity:0.6;cursor:not-allowed;width:130px;" title="Busca de aluno estará ativa na Fase 2" />
+          <div class="cc-search-box" id="calV9SearchBox">
+            <input type="text"
+                   id="calV9SearchInput"
+                   class="input mini cc-search-input"
+                   placeholder="🔍 Buscar aluno..."
+                   autocomplete="off"
+                   value="${safe(state.searchQuery || '')}"
+                   title="Digite ao menos 2 letras para buscar aluno" />
+            <div id="calV9SearchDropdown" class="cc-search-dropdown" style="display:none;" role="listbox"></div>
+          </div>
           <button type="button" class="btn mini light" data-action="calV9ToggleLegend">Legenda</button>
           <button type="button" class="btn mini" data-action="calNewOneOff">${iconSvg ? iconSvg('plus', 14) : '+'} Horário avulso</button>
         </div>
@@ -272,9 +475,15 @@ export function createCalendarV9({
 
   function renderMetrics() {
     const teacher = selectedTeacher();
-    const upcoming = getSnapshot().lessons.filter((l) => l.status === 'scheduled' && l.date === today() && (!teacher || l.teacher_id === teacher)).length;
-    const pending = getSnapshot().lessons.filter((l) => l.status === 'needs_reschedule' && (!teacher || l.teacher_id === teacher)).length;
-    const totalStudents = getSnapshot().students.filter((s) => !teacher || s.teacher_id === teacher).length;
+    const upcoming = getSnapshot().lessons.filter((l) =>
+      l.status === 'scheduled' && l.date === today() && (!teacher || l.teacher_id === teacher) &&
+      (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+    ).length;
+
+    const pending = getSnapshot().lessons.filter((l) =>
+      l.status === 'needs_reschedule' && (!teacher || l.teacher_id === teacher) &&
+      (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+    ).length;
 
     let periodCount = 0;
     let periodLabel = 'no período';
@@ -285,16 +494,31 @@ export function createCalendarV9({
       periodLabel = 'na semana';
       const s = startOfWeek(state.selected);
       const weekDates = Array.from({ length: 7 }, (_, i) => shift(s, i));
-      periodCount = getSnapshot().lessons.filter((l) => l.status !== 'cancelled' && weekDates.includes(l.date) && (!teacher || l.teacher_id === teacher)).length;
+      periodCount = getSnapshot().lessons.filter((l) =>
+        l.status !== 'cancelled' && weekDates.includes(l.date) && (!teacher || l.teacher_id === teacher) &&
+        (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+      ).length;
     } else if (state.mode === 'month') {
       periodLabel = 'no mês';
       const curMonth = state.selected.slice(0, 7);
-      periodCount = getSnapshot().lessons.filter((l) => l.status !== 'cancelled' && l.date && l.date.slice(0, 7) === curMonth && (!teacher || l.teacher_id === teacher)).length;
+      periodCount = getSnapshot().lessons.filter((l) =>
+        l.status !== 'cancelled' && l.date && l.date.slice(0, 7) === curMonth && (!teacher || l.teacher_id === teacher) &&
+        (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+      ).length;
     } else if (state.mode === 'year') {
       periodLabel = 'no ano';
       const curYear = String(parse(state.selected).getFullYear());
-      periodCount = getSnapshot().lessons.filter((l) => l.status !== 'cancelled' && l.date && l.date.slice(0, 4) === curYear && (!teacher || l.teacher_id === teacher)).length;
+      periodCount = getSnapshot().lessons.filter((l) =>
+        l.status !== 'cancelled' && l.date && l.date.slice(0, 4) === curYear && (!teacher || l.teacher_id === teacher) &&
+        (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+      ).length;
     }
+
+    const totalStudents = state.studentId
+      ? (Number(state.studentData?.total) || 1)
+      : getSnapshot().students.filter((s) => !teacher || s.teacher_id === teacher).length;
+
+    const studentLabel = state.studentId ? 'Aulas do pacote' : 'Alunos vinculados';
 
     return `
       <div class="cc-metrics">
@@ -308,7 +532,7 @@ export function createCalendarV9({
         </div>
         <div class="cc-metric-card">
           <strong>${totalStudents}</strong>
-          <span>Alunos vinculados</span>
+          <span>${studentLabel}</span>
         </div>
         <div class="cc-metric-card ${pending ? 'attention' : ''}">
           <strong>${pending}</strong>
@@ -318,133 +542,199 @@ export function createCalendarV9({
     `;
   }
 
-  function renderLegendBar() {
-    return `
-      <div class="cc-legend-bar">
-        <span style="font-weight:700;color:var(--cc-muted);margin-right:4px;">Legenda:</span>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-scheduled-bg);border-color:var(--cc-scheduled-border)"></span> Agendada</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-reserved-bg);border:1px dashed var(--cc-reserved-border)"></span> Pré-reserva</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-completed-bg);border-color:var(--cc-completed-border)"></span> Realizada</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-absent-bg);border-color:var(--cc-absent-border)"></span> Falta</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-pending-bg);border-color:var(--cc-pending-border)"></span> A reagendar</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border)"></span> ↺ Reposição</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border)"></span> Bloqueio / Recesso</div>
-        <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-interview-bg);border-color:var(--cc-interview-border)"></span> Entrevista</div>
-      </div>
-    `;
-  }
+  // --- Student Side Drawer / Panel ---
+  function renderStudentSidePanel() {
+    if (!state.studentId) return '';
+    const sList = getSnapshot().students;
+    const s = sList.find((st) => st.student_id === state.studentId || st.contract_id === state.studentId) || state.studentData || {};
+    const profile = state.studentProfile;
+    const sName = s.name || profile?.name || 'Aluno';
+    const sCourse = s.course || profile?.contracts?.[0]?.course || 'Aulas';
+    const sTeacher = s.teacher_id || profile?.teacher_id;
 
-  function renderLegendModal() {
+    // Usual slots
+    const slots = profile?.current_slots?.length
+      ? profile.current_slots
+      : (profile?.contracts?.flatMap((c) => c.slots || []) || []);
+    const uniqueSlots = [...new Map(slots.map((sl) => [`${sl.weekday}_${sl.time}`, sl])).values()]
+      .sort((a, b) => a.weekday - b.weekday || niceTime(a.time).localeCompare(niceTime(b.time)));
+
+    // Progress metrics (strictly matches student profile counts)
+    const total = Number(s.total) || profile?.contracts?.reduce((n, c) => n + Number(c.total || 0), 0) || 0;
+    const done = Number(s.done) || profile?.contracts?.reduce((n, c) => n + (c.lessons || []).filter((l) => l.status === 'completed' || l.status === 'absent_consumed').length + Number(c.lessons_done_before || 0), 0) || 0;
+    const remaining = Math.max(0, total - done);
+    const progressPercent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
+    // Pending reschedules
+    const pending = Number(s.pending) || profile?.contracts?.reduce((n, c) => n + (c.lessons || []).filter((l) => l.status === 'needs_reschedule').length, 0) || 0;
+
+    // Next 3 lessons
+    const allStudentLessons = getSnapshot().lessons.filter(
+      (l) => (l.student_id === state.studentId || l.student2_id === state.studentId || (s.contract_id && l.contract_id === s.contract_id)) &&
+        l.status !== 'cancelled' &&
+        l.date >= today()
+    ).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
+    const next3 = allStudentLessons.slice(0, 3);
+
+    // Note: STRICTLY NO monetary values and NO WhatsApp / Call buttons in this calendar side panel!
     return `
-      <div class="cc-popover-overlay" data-action="calV9CloseLegend">
-        <div class="cc-popover-card" onclick="event.stopPropagation()">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-            <h3 style="margin:0;font-size:16px;">Legenda do Calendário</h3>
-            <button type="button" class="btn mini ghost" data-action="calV9CloseLegend">✕</button>
+      <aside class="cc-student-drawer" aria-label="Painel lateral do aluno">
+        <div class="cc-drawer-head">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <h3>${safe(sName)}</h3>
+            <button type="button" class="btn mini ghost" data-action="calV9ClearStudent" title="Fechar painel do aluno" style="font-size:16px;padding:2px 6px;line-height:1;">✕</button>
           </div>
-          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-scheduled-bg);border-color:var(--cc-scheduled-border)"></span> <b>Agendada:</b> Aula confirmada com professor</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-reserved-bg);border:1px dashed var(--cc-reserved-border)"></span> <b>Pré-reserva:</b> Aguardando assinatura de contrato</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-completed-bg);border-color:var(--cc-completed-border)"></span> <b>Realizada:</b> Presença registrada</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-absent-bg);border-color:var(--cc-absent-border)"></span> <b>Falta contabilizada:</b> Ausência sem reposição</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-pending-bg);border-color:var(--cc-pending-border)"></span> <b>A reagendar:</b> Cancelamento com direito a reposição</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border)"></span> <b>Reposição:</b> Aula originada de reagendamento (↺)</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border)"></span> <b>Bloqueio / Recesso:</b> Período sem aulas na escola ou professor</div>
-            <div class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-interview-bg);border-color:var(--cc-interview-border)"></span> <b>Entrevista:</b> Agendamento comercial do CRM</div>
-          </div>
-          <div style="margin-top:20px;text-align:right;">
-            <button type="button" class="btn light mini" data-action="calV9CloseLegend">Entendido</button>
+          <div class="cc-drawer-meta">
+            <span class="pill pill-light">${safe(sCourse)}</span>
+            <span>· Professor: <strong>${safe(teacherName(sTeacher))}</strong></span>
           </div>
         </div>
-      </div>
+
+        <!-- Horários Habituais -->
+        <div class="cc-drawer-section">
+          <span class="cc-drawer-label">Horários semanais habituais</span>
+          <div class="cc-drawer-slots">
+            ${uniqueSlots.length ? uniqueSlots.map((sl) => `
+              <span class="cc-drawer-slot-badge">${shortDays[sl.weekday]} às ${niceTime(sl.time)} (${Number(sl.duration || 60)}m)</span>
+            `).join('') : '<span class="muted small">Sem horário fixo associado</span>'}
+          </div>
+        </div>
+
+        <!-- Progresso de Aulas -->
+        <div class="cc-drawer-section">
+          <div class="cc-progress-labels">
+            <span>Progresso do pacote</span>
+            <span>${done} concluídas · ${remaining} restantes</span>
+          </div>
+          <div class="cc-progress-track">
+            <div class="cc-progress-fill" style="width:${progressPercent}%"></div>
+          </div>
+        </div>
+
+        <!-- Alerta de Reagendamento se houver -->
+        ${pending > 0 ? `
+          <div class="cc-drawer-pending-box">
+            <span>⚠️ <strong>${pending}</strong> aula(s) a reagendar</span>
+            <button type="button" class="btn mini light" data-action="calV9OpenStudentReschedule" data-id="${safeAttr(s.student_id || state.studentId)}">Reagendar</button>
+          </div>
+        ` : ''}
+
+        <!-- Próximas 3 Aulas -->
+        <div class="cc-drawer-section">
+          <span class="cc-drawer-label">Próximas aulas (${next3.length})</span>
+          <div class="cc-drawer-next-list">
+            ${next3.length ? next3.map((l) => `
+              <div class="cc-drawer-lesson-item">
+                <div class="cc-drawer-lesson-main">
+                  <strong>${dateBR(l.date)} (${shortDays[parse(l.date).getDay()]}) · ${safe(niceTime(l.time))}</strong>
+                  <small>Aula ${l.lesson_number}/${safe(l.total || '?')} · ${safe(textStatus(l.status))}</small>
+                </div>
+                <button type="button" class="btn mini ghost" data-action="calLesson" data-id="${l.id}">Ver</button>
+              </div>
+            `).join('') : '<span class="muted small">Nenhuma próxima aula agendada.</span>'}
+          </div>
+        </div>
+
+        <!-- Abrir Perfil Completo -->
+        <div style="margin-top:auto;padding-top:8px;">
+          <button type="button" class="btn light block cc-drawer-open-btn" data-action="calV9OpenFullProfile" data-id="${safeAttr(s.student_id || state.studentId)}">
+            Abrir perfil completo →
+          </button>
+        </div>
+      </aside>
     `;
   }
 
   // --- Week View ---
   function renderWeekView() {
-    const dates = Array.from({ length: 7 }, (_, i) => shift(startOfWeek(state.selected), i));
+    const s = startOfWeek(state.selected);
+    const weekDates = Array.from({ length: 7 }, (_, i) => shift(s, i));
     const teacher = selectedTeacher();
-    const lessonPool = dates.flatMap((d) => sessionsFor(d, teacher));
-    const interviewPool = dates.flatMap((d) => interviewsFor(d, teacher));
-    const slotPool = getSnapshot().slots.filter(
-      (s) => s.active && (teacher === null || s.teacher_id === teacher) &&
-        ((s.slot_date && dates.includes(s.slot_date)) || (s.slot_date === null && dates.some((d) => parse(d).getDay() === s.weekday)))
-    );
 
-    let min = 8 * 60;
-    let max = 20 * 60;
-    for (const l of lessonPool) {
-      const start = asMinutes(l.time);
-      if (start != null) {
-        min = Math.min(min, start - 60);
-        max = Math.max(max, start + Number(l.duration || 60) + 60);
-      }
-    }
-    for (const iv of interviewPool) {
-      const start = asMinutes(iv.time);
-      if (start != null) {
-        min = Math.min(min, start - 60);
-        max = Math.max(max, start + Number(iv.duration || 30) + 60);
-      }
-    }
-    for (const s of slotPool) {
-      const start = asMinutes(s.time);
-      if (start != null) {
-        min = Math.min(min, start - 60);
-        max = Math.max(max, start + Number(s.duration || 60) + 60);
-      }
-    }
-    min = Math.max(6 * 60, Math.floor(min / 60) * 60);
-    max = Math.min(23 * 60, Math.ceil(max / 60) * 60);
-    if (max - min < 8 * 60) max = min + 8 * 60;
+    // Determine vertical time bounds
+    const weekLessons = getSnapshot().lessons.filter((l) => weekDates.includes(l.date) && (!teacher || l.teacher_id === teacher) && l.status !== 'cancelled' &&
+      (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id)));
+    const weekSlots = getSnapshot().slots.filter((sl) => sl.active && (!teacher || sl.teacher_id === teacher));
 
-    const hoursCount = Math.max(1, Math.round((max - min) / 60));
-    const hours = Array.from({ length: hoursCount }, (_, i) => min + i * 60);
-    const totalMinutes = max - min;
+    let minHour = 7;
+    let maxHour = 20;
 
-    // Current time indicator calculation
+    weekLessons.forEach((l) => {
+      const m = asMinutes(l.time);
+      if (m != null) {
+        minHour = Math.min(minHour, Math.floor(m / 60));
+        maxHour = Math.max(maxHour, Math.ceil((m + Number(l.duration || 60)) / 60));
+      }
+    });
+
+    weekSlots.forEach((sl) => {
+      const m = asMinutes(sl.time);
+      if (m != null) {
+        minHour = Math.min(minHour, Math.floor(m / 60));
+        maxHour = Math.max(maxHour, Math.ceil((m + Number(sl.duration || 60)) / 60));
+      }
+    });
+
+    minHour = Math.max(0, Math.min(7, minHour));
+    maxHour = Math.min(24, Math.max(20, maxHour));
+
+    const hours = Array.from({ length: maxHour - minHour }, (_, i) => minHour + i);
+    const totalMinutes = (maxHour - minHour) * 60;
+    const min = minHour * 60;
+
+    // Current time indicator position
     const now = new Date();
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    const isNowVisible = nowMinutes >= min && nowMinutes <= max;
-    const nowTopPercent = isNowVisible ? ((nowMinutes - min) / totalMinutes) * 100 : null;
+    const nowTopPercent = nowMinutes >= min && nowMinutes <= maxHour * 60
+      ? ((nowMinutes - min) / totalMinutes) * 100
+      : null;
+
+    // Separate full day blocks from partial blocks
+    const fullBlocks = weekDates.map((d) => blocksFor(d, teacher).filter(isFullDayBlock));
+    const hasAnyFullBlock = fullBlocks.some((bList) => bList.length > 0);
+
+    const slotPool = teacher ? getSnapshot().slots.filter((x) => x.active && x.teacher_id === teacher) : [];
 
     return `
       <div class="cc-week-grid">
         <!-- Week Header -->
         <div class="cc-week-head">
           <div class="cc-week-head-spacer"></div>
-          ${dates.map((d) => {
-            const dayNum = parse(d).getDay();
+          ${weekDates.map((d) => {
+            const dt = parse(d);
             const isToday = d === today();
             return `
               <div class="cc-week-day-title ${isToday ? 'is-today' : ''}" data-action="calOpenDay" data-date="${d}">
-                <b>${shortDays[dayNum]}</b>
-                <span>${parse(d).getDate()}</span>
+                <b>${shortDays[dt.getDay()]}</b>
+                <span>${dt.getDate()}</span>
               </div>
             `;
           }).join('')}
         </div>
 
-        <!-- All Day Row (Blocks) -->
-        <div class="cc-week-allday-row">
-          <div class="cc-week-allday-label">Dia todo</div>
-          ${dates.map((d) => {
-            const blocks = blocksFor(d, teacher).filter(isFullDayBlock);
-            return `
+        <!-- Full Day Blocks (if any) -->
+        ${hasAnyFullBlock ? `
+          <div class="cc-week-allday-row">
+            <div class="cc-week-allday-label">Dia todo</div>
+            ${fullBlocks.map((bList) => `
               <div class="cc-week-allday-cell">
-                ${blocks.map((b) => `<div class="cc-block-banner" data-action="calBlockDetail" data-id="${b.id}" title="${safe(b.reason)}">${safe(b.reason)}</div>`).join('')}
+                ${bList.map((b) => `<div class="cc-block-banner" data-action="calBlockDetail" data-id="${b.id}">${safe(b.reason)}</div>`).join('')}
               </div>
-            `;
-          }).join('')}
-        </div>
+            `).join('')}
+          </div>
+        ` : ''}
 
-        <!-- Week Body with Time Labels -->
+        <!-- Week Body with Timelines -->
         <div class="cc-week-body">
-          <div class="cc-week-time-col">
-            ${hours.map((h) => `<div class="cc-time-label" style="top:${((h - min) / totalMinutes) * 100}%">${String(Math.floor(h / 60)).padStart(2, '0')}:00</div>`).join('')}
+          <div class="cc-time-col">
+            ${hours.map((h) => `
+              <div class="cc-time-slot">
+                <span>${String(h).padStart(2, '0')}:00</span>
+              </div>
+            `).join('')}
           </div>
 
-          ${dates.map((d) => {
+          ${weekDates.map((d) => {
             const lessons = sessionsFor(d, teacher);
             const interviews = interviewsFor(d, teacher);
             const blocks = blocksFor(d, teacher);
@@ -474,7 +764,7 @@ export function createCalendarV9({
                 }).join('')}
 
                 <!-- Free Available Slots -->
-                ${teacher ? datedSlots.map((s) => {
+                ${teacher && !state.studentId ? datedSlots.map((s) => {
                   const sTime = asMinutes(s.time);
                   if (sTime == null) return '';
                   const top = ((sTime - min) / totalMinutes) * 100;
@@ -494,12 +784,12 @@ export function createCalendarV9({
                     <button type="button" class="cc-card ${statusCls}" style="top:${top}%;height:${height}%;" data-action="calLesson" data-id="${l.id}">
                       <strong>${isMakeup ? '↺ ' : ''}${safe(l.student_name)}</strong>
                       <span>${safe(niceTime(l.time))} · Aula ${l.lesson_number}/${safe(l.total || '?')}</span>
-                      <small>${safe(l.status === 'scheduled' ? 'Agendada' : l.status === 'completed' ? 'Realizada' : l.status === 'absent_consumed' ? 'Falta' : l.status)}</small>
+                      <small>${safe(textStatus(l.status))}</small>
                     </button>
                   `;
                 }).join('')}
 
-                <!-- CRM Interviews -->
+                <!-- CRM Interviews (hidden in student mode) -->
                 ${interviews.map((iv) => {
                   const sTime = asMinutes(iv.time);
                   if (sTime == null) return '';
@@ -582,23 +872,46 @@ export function createCalendarV9({
   }
 
   // --- Year View (12 Mini-Months Grid) ---
+  function getYearMonthsToRender() {
+    if (state.studentId) {
+      const c = state.studentProfile?.contracts?.[0] || {};
+      const cStart = c.start || c.terms?.start_date;
+      const cEnd = c.contract_end || c.terms?.end_date;
+      if (cStart && cEnd) {
+        const sDate = parse(cStart);
+        const eDate = parse(cEnd);
+        let cur = new Date(sDate.getFullYear(), sDate.getMonth(), 1);
+        const endM = new Date(eDate.getFullYear(), eDate.getMonth(), 1);
+        const months = [];
+        while (cur <= endM && months.length < 24) {
+          months.push({ year: cur.getFullYear(), month: cur.getMonth() });
+          cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+        }
+        if (months.length) return months;
+      }
+    }
+    const yr = parse(state.selected).getFullYear();
+    return Array.from({ length: 12 }, (_, i) => ({ year: yr, month: i }));
+  }
+
   function renderYearView() {
     const yr = parse(state.selected).getFullYear();
     const t = selectedTeacher();
-    const cacheKey = `${school()}_${yr}_${t || 'all'}`;
+    const cacheKey = `${school()}_${yr}_${t || 'all'}_${state.studentId || 'all'}`;
     const yearData = state.yearCache[cacheKey] || {};
+    const months = getYearMonthsToRender();
 
     return `
       <div class="cc-year-grid">
-        ${Array.from({ length: 12 }, (_, mIdx) => {
-          const firstOfMonth = new Date(yr, mIdx, 1);
-          const daysInMonth = new Date(yr, mIdx + 1, 0).getDate();
+        ${months.map(({ year, month: mIdx }) => {
+          const firstOfMonth = new Date(year, mIdx, 1);
+          const daysInMonth = new Date(year, mIdx + 1, 0).getDate();
           const startDayOfWeek = firstOfMonth.getDay(); // 0 = Domingo
 
           return `
             <div class="cc-mini-month">
-              <div class="cc-mini-month-head" data-action="calV9OpenMonth" data-month="${yr}-${String(mIdx + 1).padStart(2, '0')}-01">
-                ${monthNames[mIdx]}
+              <div class="cc-mini-month-head" data-action="calV9OpenMonth" data-month="${year}-${String(mIdx + 1).padStart(2, '0')}-01">
+                ${monthNames[mIdx]} ${months.some((m) => m.year !== months[0].year) ? `<small style="font-size:11px;color:var(--cc-muted)">${year}</small>` : ''}
               </div>
               <div class="cc-mini-weekdays">
                 ${shortDays.map((sd) => `<span>${sd[0]}</span>`).join('')}
@@ -608,7 +921,7 @@ export function createCalendarV9({
 
                 ${Array.from({ length: daysInMonth }, (_, dIdx) => {
                   const day = dIdx + 1;
-                  const dateStr = `${yr}-${String(mIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                  const dateStr = `${year}-${String(mIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                   const isToday = dateStr === today();
                   const info = yearData[dateStr];
 
@@ -634,6 +947,34 @@ export function createCalendarV9({
                       tooltip += ` · ${info.lessons} aula(s) agendada(s)`;
                     }
                     if (info.lessons > 1) hasMultiple = true;
+                  } else if (state.studentId) {
+                    // Check local lessons if year cache wasn't loaded
+                    const dayLessons = (state.studentProfile?.contracts?.length
+                      ? state.studentProfile.contracts.flatMap((c) => c.lessons || [])
+                      : getSnapshot().lessons
+                    ).filter((l) => l.date === dateStr && l.status !== 'cancelled' && (l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id)));
+                    const blocks = blocksFor(dateStr);
+                    const fullBlocked = blocks.some(isFullDayBlock);
+                    if (fullBlocked) {
+                      domCls = 'cc-dom-blocked';
+                      tooltip += ` · Bloqueio: ${blocks[0]?.reason || 'Recesso'}`;
+                    } else if (dayLessons.some((l) => l.status === 'absent_consumed')) {
+                      domCls = 'cc-dom-absent';
+                      tooltip += ` · Falta consumida`;
+                    } else if (dayLessons.some((l) => l.status === 'needs_reschedule')) {
+                      domCls = 'cc-dom-pending';
+                      tooltip += ` · Aula a reagendar`;
+                    } else if (dayLessons.some((l) => l.origin === 'makeup' || l.origin === 'after_end')) {
+                      domCls = 'cc-dom-makeup';
+                      tooltip += ` · Reposição`;
+                    } else if (dayLessons.length && dayLessons.every((l) => l.status === 'completed')) {
+                      domCls = 'cc-dom-completed';
+                      tooltip += ` · ${dayLessons.length} aula(s) realizada(s)`;
+                    } else if (dayLessons.length) {
+                      domCls = 'cc-dom-scheduled';
+                      tooltip += ` · ${dayLessons.length} aula(s) agendada(s)`;
+                    }
+                    if (dayLessons.length > 1) hasMultiple = true;
                   }
 
                   return `
@@ -660,12 +1001,207 @@ export function createCalendarV9({
     `;
   }
 
+  // --- Legend Bar and Modal ---
+  function renderLegendBar() {
+    return `
+      <footer class="cc-legend-bar" aria-label="Legenda de status">
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-scheduled-bg);border-color:var(--cc-scheduled-border);"></span> Agendada</span>
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-completed-bg);border-color:var(--cc-completed-border);"></span> Realizada</span>
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-absent-bg);border-color:var(--cc-absent-border);"></span> Falta (consumida)</span>
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-pending-bg);border-color:var(--cc-pending-border);"></span> A reagendar</span>
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border);"></span> Reposição</span>
+        <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border);"></span> Bloqueio/Recesso</span>
+      </footer>
+    `;
+  }
+
+  function renderLegendModal() {
+    return `
+      <div class="cc-popover-overlay" data-action="calV9CloseLegend">
+        <div class="cc-popover-card" onclick="event.stopPropagation()">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3 style="margin:0;font-size:16px;">Legenda do Calendário</h3>
+            <button type="button" class="btn mini ghost" data-action="calV9CloseLegend">✕</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-scheduled-bg);border-color:var(--cc-scheduled-border);width:20px;height:20px;"></span>
+              <div><strong>Agendada</strong>: aula regular prevista na grade.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-completed-bg);border-color:var(--cc-completed-border);width:20px;height:20px;"></span>
+              <div><strong>Realizada</strong>: aula dada pelo professor e confirmada.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-absent-bg);border-color:var(--cc-absent-border);width:20px;height:20px;"></span>
+              <div><strong>Falta</strong>: ausência do aluno (aula debitada).</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-pending-bg);border-color:var(--cc-pending-border);width:20px;height:20px;"></span>
+              <div><strong>A reagendar</strong>: aula pendente de nova data.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border);width:20px;height:20px;"></span>
+              <div><strong>Reposição</strong>: aula compensatória de falta ou cancelamento.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border);width:20px;height:20px;"></span>
+              <div><strong>Bloqueio/Recesso</strong>: indisponibilidade da escola ou professor.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // --- Student Profile Calendar View (Used inside Student Profile Accordion) ---
+  function studentProfileCalendarView(profile, tab = 'month', selectedDate = null) {
+    if (!profile) return '';
+    const contracts = profile.contracts || [];
+    const allLessons = contracts.flatMap((c) => (c.lessons || []).map((l) => ({ ...l, contract: c }))).filter((l) => l.status !== 'cancelled');
+    const selDate = selectedDate || state.selected || today();
+
+    if (tab === 'year') {
+      // Contract package months
+      const cStart = contracts[0]?.start || contracts[0]?.terms?.start_date;
+      const cEnd = contracts[0]?.contract_end || contracts[0]?.terms?.end_date;
+      let months = [];
+      if (cStart && cEnd) {
+        const sDate = parse(cStart);
+        const eDate = parse(cEnd);
+        let cur = new Date(sDate.getFullYear(), sDate.getMonth(), 1);
+        const endM = new Date(eDate.getFullYear(), eDate.getMonth(), 1);
+        while (cur <= endM && months.length < 24) {
+          months.push({ year: cur.getFullYear(), month: cur.getMonth() });
+          cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+        }
+      }
+      if (!months.length) {
+        const yr = parse(selDate).getFullYear();
+        months = Array.from({ length: 12 }, (_, i) => ({ year: yr, month: i }));
+      }
+
+      return `
+        <div class="cc-year-grid" style="margin-top:10px;">
+          ${months.map(({ year, month: mIdx }) => {
+            const firstOfMonth = new Date(year, mIdx, 1);
+            const daysInMonth = new Date(year, mIdx + 1, 0).getDate();
+            const startDayOfWeek = firstOfMonth.getDay();
+
+            return `
+              <div class="cc-mini-month">
+                <div class="cc-mini-month-head" data-action="calProfileCalSelectMonth" data-month="${year}-${String(mIdx + 1).padStart(2, '0')}-01" style="cursor:pointer;" title="Ver mês">
+                  ${monthNames[mIdx]} ${months.some((m) => m.year !== months[0].year) ? `<small style="font-size:11px;color:var(--cc-muted)">${year}</small>` : ''}
+                </div>
+                <div class="cc-mini-weekdays">
+                  ${shortDays.map((sd) => `<span>${sd[0]}</span>`).join('')}
+                </div>
+                <div class="cc-mini-days">
+                  ${Array.from({ length: startDayOfWeek }, () => `<div class="cc-mini-day is-empty"></div>`).join('')}
+                  ${Array.from({ length: daysInMonth }, (_, dIdx) => {
+                    const day = dIdx + 1;
+                    const dateStr = `${year}-${String(mIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    const isToday = dateStr === today();
+                    const dayLessons = allLessons.filter((l) => l.date === dateStr);
+                    const blocks = blocksFor(dateStr);
+                    const fullBlocked = blocks.some(isFullDayBlock);
+
+                    let domCls = '';
+                    let tooltip = dateBR(dateStr);
+                    if (fullBlocked) {
+                      domCls = 'cc-dom-blocked';
+                      tooltip += ` · Bloqueio: ${blocks[0]?.reason || 'Recesso'}`;
+                    } else if (dayLessons.some((l) => l.status === 'absent_consumed')) {
+                      domCls = 'cc-dom-absent';
+                      tooltip += ` · Falta consumida`;
+                    } else if (dayLessons.some((l) => l.status === 'needs_reschedule')) {
+                      domCls = 'cc-dom-pending';
+                      tooltip += ` · Aula a reagendar`;
+                    } else if (dayLessons.some((l) => l.origin === 'makeup' || l.origin === 'after_end')) {
+                      domCls = 'cc-dom-makeup';
+                      tooltip += ` · Reposição`;
+                    } else if (dayLessons.length && dayLessons.every((l) => l.status === 'completed')) {
+                      domCls = 'cc-dom-completed';
+                      tooltip += ` · ${dayLessons.length} aula(s) realizada(s)`;
+                    } else if (dayLessons.length) {
+                      domCls = 'cc-dom-scheduled';
+                      tooltip += ` · ${dayLessons.length} aula(s) agendada(s)`;
+                    }
+
+                    return `
+                      <div class="cc-mini-day ${domCls} ${isToday ? 'is-today' : ''}" data-action="calProfileCalSelectDay" data-date="${dateStr}" title="${safe(tooltip)}">
+                        ${day}
+                        ${dayLessons.length > 1 ? '<span class="cc-mini-dot"></span>' : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        ${renderLegendBar()}
+      `;
+    }
+
+    // Default: Month view
+    const month = parse(selDate);
+    month.setDate(1);
+    const firstDay = shift(iso(month), -month.getDay());
+
+    return `
+      <div class="cc-month-wrap" style="margin-top:10px;">
+        <div class="cc-month-grid">
+          ${shortDays.map((d) => `<div class="cc-month-head-col">${d}</div>`).join('')}
+
+          ${Array.from({ length: 42 }, (_, i) => {
+            const d = shift(firstDay, i);
+            const isOther = parse(d).getMonth() !== month.getMonth();
+            const isToday = d === today();
+            const isChosen = d === selDate;
+            const dayLessons = allLessons.filter((l) => l.date === d);
+            const blocks = blocksFor(d);
+            const fullBlocked = blocks.some(isFullDayBlock);
+
+            const displayPills = dayLessons.slice(0, 3);
+            const moreCount = dayLessons.length - displayPills.length;
+
+            return `
+              <div class="cc-month-cell ${isOther ? 'is-other-month' : ''} ${isChosen ? 'is-chosen' : ''} ${isToday ? 'is-today' : ''} ${fullBlocked ? 'is-blocked' : ''}">
+                <div class="cc-month-cell-header">
+                  <span class="cc-day-num">${parse(d).getDate()}</span>
+                  ${blocks.length ? `<span style="font-size:10px;color:var(--cc-block-text);font-weight:600;" title="${safe(blocks[0].reason)}">${safe(blocks[0].reason.slice(0, 8))}</span>` : ''}
+                </div>
+
+                ${displayPills.map((l) => {
+                  const statusCls = `cc-status-${l.status}`;
+                  return `
+                    <span class="cc-pill ${statusCls}" data-action="calLesson" data-id="${l.id}" title="${safe(niceTime(l.time))} Aula #${l.number || ''}">
+                      ${safe(niceTime(l.time))} Aula #${l.number || ''}
+                    </span>
+                  `;
+                }).join('')}
+
+                ${moreCount > 0 ? `<span class="cc-pill-more">+${moreCount} mais</span>` : ''}
+
+                <div class="cc-month-dots">
+                  ${dayLessons.slice(0, 4).map((l) => `<span class="cc-dot" style="background:${l.status === 'completed' ? 'var(--cc-completed-border)' : l.status === 'absent_consumed' ? 'var(--cc-absent-border)' : 'var(--cc-scheduled-border)'}"></span>`).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+      ${renderLegendBar()}
+    `;
+  }
+
   // --- Main View Entrypoint ---
   function view() {
     if (state.mode === 'year') {
       const yr = parse(state.selected).getFullYear();
       const t = selectedTeacher();
-      const cacheKey = `${school()}_${yr}_${t || 'all'}`;
+      const cacheKey = `${school()}_${yr}_${t || 'all'}_${state.studentId || 'all'}`;
       if (!state.yearCache[cacheKey] && !state.loadingYear) {
         loadYearSummary(yr).then(() => {
           if (teacherMode()) v6.renderCalendar();
@@ -674,15 +1210,21 @@ export function createCalendarV9({
       }
     }
 
+    setTimeout(bindCombobox, 0);
+
     return `
       <div class="cc-container">
         ${renderFlagBanner()}
         ${renderToolbar()}
         ${renderMetrics()}
 
-        <section class="cc-main-area">
-          ${state.mode === 'week' ? renderWeekView() : state.mode === 'month' ? renderMonthView() : state.mode === 'year' ? renderYearView() : renderDayView()}
-        </section>
+        <div class="cc-workspace-layout ${state.studentId ? 'has-drawer' : ''}">
+          <section class="cc-main-area">
+            ${state.mode === 'week' ? renderWeekView() : state.mode === 'month' ? renderMonthView() : state.mode === 'year' ? renderYearView() : renderDayView()}
+          </section>
+
+          ${state.studentId ? renderStudentSidePanel() : ''}
+        </div>
 
         ${renderLegendBar()}
         ${state.showLegendModal ? renderLegendModal() : ''}
@@ -753,6 +1295,30 @@ export function createCalendarV9({
       }
       return;
     }
+    if (name === 'calV9SelectStudent') {
+      const sid = element.dataset.id;
+      await setStudentMode(sid);
+      return;
+    }
+    if (name === 'calV9ClearStudent') {
+      clearStudentMode();
+      return;
+    }
+    if (name === 'calV9OpenFullProfile') {
+      const sid = element.dataset.id;
+      if (v6.openStudent) {
+        await v6.openStudent(sid);
+      }
+      return;
+    }
+    if (name === 'calV9OpenStudentReschedule') {
+      const sid = element.dataset.id;
+      if (v6.openStudent) {
+        await v6.openStudent(sid);
+        if (v6.setStudentLessonsTab) v6.setStudentLessonsTab('pending');
+      }
+      return;
+    }
 
     // Default to delegating to v6 action
     return v6.action(name, element, event);
@@ -763,8 +1329,11 @@ export function createCalendarV9({
     window.calendarV9 = {
       setMode,
       setPeriod,
+      setStudentMode,
+      clearStudentMode,
       getState: () => state,
-      loadYearSummary
+      loadYearSummary,
+      studentProfileCalendarView
     };
   }
 
@@ -773,7 +1342,10 @@ export function createCalendarV9({
     action,
     setMode,
     setPeriod,
+    setStudentMode,
+    clearStudentMode,
     loadYearSummary,
+    studentProfileCalendarView,
     getState: () => state,
     isV9Enabled: () => localStorage.getItem('campanella:cal:v9') === 'true'
   };

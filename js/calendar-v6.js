@@ -1,5 +1,5 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.0';
-import {createCalendarV9} from './calendar-v9.js?v=8.8.0';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.1';
+import {createCalendarV9} from './calendar-v9.js?v=8.8.1';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -223,7 +223,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  }
  function studentsView(){
   const teacher=selectedTeacher(),items=data().students.filter(s=>!teacher||s.teacher_id===teacher);
-  return `<section class="panel cal-section"><div class="panel-head"><h2>${teacherMode()?'Meus alunos':'Alunos dos professores'}</h2></div>${items.length?`<div class="cal-student-grid">${items.map(s=>{const credited=Number(s.done)||0,total=Number(s.total)||0,performed=Number(s.completed??s.done)||0,missing=Math.max(0,total-credited);return `<button type="button" class="cal-student cal-student-card" data-action="calStudentDetails" data-id="${safe(s.contract_id)}"><strong>${safe(s.name)}</strong><small>${safe(s.course||'Aulas')} · ${safe(teacherName(s.teacher_id))}</small><div class="cal-progress"><span style="width:${Math.min(100,100*credited/Math.max(1,total))}%"></span></div><small>${performed} realizada${performed===1?'':'s'} · ${missing} a cumprir${+s.pending?' · '+s.pending+' a reagendar':''}</small><div class="cal-student-cta"><span>Ver aluno</span><span aria-hidden="true">→</span></div></button>`;}).join('')}</div>`:'<p class="muted">Nenhuma matrícula vinculada ao calendário.</p>'}</section>`;
+  return `<section class="panel cal-section"><div class="panel-head"><h2>${teacherMode()?'Meus alunos':'Alunos dos professores'}</h2></div>${items.length?`<div class="cal-student-grid">${items.map(s=>{const credited=Number(s.done)||0,total=Number(s.total)||0,performed=Number(s.completed??s.done)||0,missing=Math.max(0,total-credited);return `<div class="cal-student cal-student-card" data-action="calStudentDetails" data-id="${safe(s.contract_id)}" role="button" tabindex="0"><strong>${safe(s.name)}</strong><small>${safe(s.course||'Aulas')} · ${safe(teacherName(s.teacher_id))}</small><div class="cal-progress"><span style="width:${Math.min(100,100*credited/Math.max(1,total))}%"></span></div><small>${performed} realizada${performed===1?'':'s'} · ${missing} a cumprir${+s.pending?' · '+s.pending+' a reagendar':''}</small><div class="cal-student-cta" style="display:flex;gap:6px;align-items:center;margin-top:6px;"><button type="button" class="btn mini light" data-action="calV9OpenStudentCalendar" data-id="${safe(s.student_id||s.contract_id)}">Ver calendário</button><span style="margin-left:auto;font-size:12px;color:var(--primary);font-weight:600;">Ver aluno →</span></div></div>`;}).join('')}</div>`:'<p class="muted">Nenhuma matrícula vinculada ao calendário.</p>'}</section>`;
  }
 
  function legacyAdoptionView(){
@@ -786,10 +786,33 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const doneBefore=contracts.reduce((n,c)=>n+Number(c.lessons_done_before??c.terms?.ongoing?.lessons_done_before??c.terms?.lessons_done_before??0),0);
   const basic=admin&&adminSections?.registration?adminSections.registration:`<section class="panel cal-section cal-profile-registration"><div class="panel-head"><h2>Dados cadastrais</h2></div><div class="profile-grid"><div class="detail-item"><span>Nome</span><strong>${safe(profile.name)}</strong></div><div class="detail-item"><span>Professor responsável</span><strong>${safe(teacherName(topTeacher))}</strong></div><div class="detail-item"><span>Telefone</span><strong>${safe(profile.phone||'—')}</strong></div><div class="detail-item"><span>E-mail</span><strong>${safe(profile.email||'—')}</strong></div></div></section>`;
   const contractCards=admin&&adminSections?.contracts?adminSections.contracts:contracts.map(c=>`<div class="cal-lesson-row"><div class="cal-lesson-main"><strong>${safe(c.course||'Aulas')} · ${safe(c.package||'Pacote')}${c.kind==='dupla'?`<span class="pill pill-signed" style="margin-left:6px">Dupla${c.partner_name?` com ${safe(c.partner_name)}`:''}</span>`:''}</strong><small>${safe(c.teacher_name||teacherName(c.teacher_id))} · ${c.start?dateBR(c.start):'—'} a ${c.contract_end?dateBR(c.contract_end):'—'} · ${safe(c.status)}</small></div></div>`).join('')||'<p class="muted">Sem matrículas vinculadas.</p>';
-  const accordion=(title,subtitle,content,icon)=>`<details class="panel cal-profile-accordion"><summary class="cal-profile-accordion-toggle"><span class="cal-profile-accordion-icon">${navIcon(icon)}</span><span class="cal-profile-accordion-title"><strong>${title}</strong><small>${subtitle}</small></span><span class="cal-profile-accordion-chevron" aria-hidden="true"></span></summary><div class="cal-profile-accordion-content">${content}</div></details>`;
-  const scheduleCards=`<div class="cal-profile-metrics"><div><strong>${total}</strong><span>Aulas contratadas</span></div>${doneBefore>0?`<div><strong>${doneBefore}</strong><span>Antes da implantação</span></div>`:''}<div><strong>${completed.length}</strong><span>${doneBefore>0?'Realizadas no sistema':'Realizadas'}</span></div><div><strong>${future.length}</strong><span>Futuras</span></div><div><strong>${pending.length}</strong><span>A reagendar</span></div></div>
+  const accordion=(title,subtitle,content,icon)=>`<details class="panel cal-profile-accordion" open><summary class="cal-profile-accordion-toggle"><span class="cal-profile-accordion-icon">${navIcon(icon)}</span><span class="cal-profile-accordion-title"><strong>${title}</strong><small>${subtitle}</small></span><span class="cal-profile-accordion-chevron" aria-hidden="true"></span></summary><div class="cal-profile-accordion-content">${content}</div></details>`;
+  const profileCalTab=state.profileCalTab||'month';
+  const profileCalDate=state.profileCalDate||today();
+  const profileCalHtml=v9&&v9.studentProfileCalendarView?v9.studentProfileCalendarView(profile,profileCalTab,profileCalDate):'';
+  const scheduleCards=`<div class="cc-profile-cal-container">
+   <div class="cc-profile-tab-bar">
+    <div class="cc-segmented" role="tablist">
+     <button type="button" class="cc-seg-btn ${profileCalTab==='month'?'active':''}" data-action="calProfileCalTab" data-tab="month">Mês</button>
+     <button type="button" class="cc-seg-btn ${profileCalTab==='year'?'active':''}" data-action="calProfileCalTab" data-tab="year">Ano</button>
+     <button type="button" class="cc-seg-btn ${profileCalTab==='list'?'active':''}" data-action="calProfileCalTab" data-tab="list">Lista</button>
+    </div>
+    ${profileCalTab==='month'?`
+     <div class="actions" style="display:flex;gap:4px;align-items:center;">
+      <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="prev" title="Mês anterior">‹</button>
+      <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="today" title="Hoje">Hoje</button>
+      <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="next" title="Próximo mês">›</button>
+      <strong style="margin-left:6px;font-size:14px;color:var(--cc-text);">${safe(monthLabel(profileCalDate))}</strong>
+     </div>
+    `:''}
+   </div>
+   ${profileCalTab==='list'?'':profileCalHtml}
+  </div>
+  <div class="cal-profile-list-view" style="${profileCalTab==='list'?'':'display:none;'}">
+   <div class="cal-profile-metrics"><div><strong>${total}</strong><span>Aulas contratadas</span></div>${doneBefore>0?`<div><strong>${doneBefore}</strong><span>Antes da implantação</span></div>`:''}<div><strong>${completed.length}</strong><span>${doneBefore>0?'Realizadas no sistema':'Realizadas'}</span></div><div><strong>${future.length}</strong><span>Futuras</span></div><div><strong>${pending.length}</strong><span>A reagendar</span></div></div>
    <section class="cal-profile-subsection"><div class="panel-head"><h2>Horários semanais atuais</h2>${contracts.some(c=>c.status==='signed')?control('calEditStudentSlots','Alterar professor e horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}</div><div class="cal-student-slots">${slotTags||'<span class="muted">Não há horário fixo associado nesta matrícula.</span>'}</div>${tempBanner}${planned?`<p class="form-note">${planned} aula(s) anterior(es) sem registro de realização.</p>`:''}</section>
-   <section class="cal-profile-subsection cal-lessons-tabs-section"><div class="cal-lessons-tabs" role="tablist"><button type="button" class="cal-lessons-tab ${(state.studentLessonsTab||'future')==='future'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="future">Próximas aulas <span class="cal-count">${future.length}</span></button><button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='past'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="past">Datas passadas <span class="cal-count">${past.length}</span></button>${pending.length?`<button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='pending'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="pending">Para reagendar <span class="cal-count">${pending.length}</span></button>`:''}</div><div data-lessons-tab-panel="future" style="display:${(state.studentLessonsTab||'future')==='future'?'block':'none'}"><div class="panel-head"><h2>Próximas aulas <span class="cal-count">${future.length}</span></h2></div>${allLessonRows(future)}</div><div data-lessons-tab-panel="past" style="display:${state.studentLessonsTab==='past'?'block':'none'}"><div class="panel-head"><h2>Datas passadas · Histórico de aulas e presenças <span class="cal-count">${past.length}</span></h2></div>${doneBefore>0?`<p class="form-note" style="margin-bottom:12px">Este aluno possui ${doneBefore} aula(s) realizadas antes do início no sistema. O histórico abaixo exibe apenas as aulas registradas no Campanella.</p>`:''}${allLessonRows(past)}</div>${pending.length?`<div data-lessons-tab-panel="pending" style="display:${state.studentLessonsTab==='pending'?'block':'none'}"><div class="panel-head"><h2>Aulas para reagendar <span class="cal-count">${pending.length}</span></h2></div>${allLessonRows(pending)}</div>`:''}</section>`;
+   <section class="cal-profile-subsection cal-lessons-tabs-section"><div class="cal-lessons-tabs" role="tablist"><button type="button" class="cal-lessons-tab ${(state.studentLessonsTab||'future')==='future'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="future">Próximas aulas <span class="cal-count">${future.length}</span></button><button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='past'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="past">Datas passadas <span class="cal-count">${past.length}</span></button>${pending.length?`<button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='pending'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="pending">Para reagendar <span class="cal-count">${pending.length}</span></button>`:''}</div><div data-lessons-tab-panel="future" style="display:${(state.studentLessonsTab||'future')==='future'?'block':'none'}"><div class="panel-head"><h2>Próximas aulas <span class="cal-count">${future.length}</span></h2></div>${allLessonRows(future)}</div><div data-lessons-tab-panel="past" style="display:${state.studentLessonsTab==='past'?'block':'none'}"><div class="panel-head"><h2>Datas passadas · Histórico de aulas e presenças <span class="cal-count">${past.length}</span></h2></div>${doneBefore>0?`<p class="form-note" style="margin-bottom:12px">Este aluno possui ${doneBefore} aula(s) realizadas antes do início no sistema. O histórico abaixo exibe apenas as aulas registradas no Campanella.</p>`:''}${allLessonRows(past)}</div>${pending.length?`<div data-lessons-tab-panel="pending" style="display:${state.studentLessonsTab==='pending'?'block':'none'}"><div class="panel-head"><h2>Aulas para reagendar <span class="cal-count">${pending.length}</span></h2></div>${allLessonRows(pending)}</div>`:''}</section>
+  </div>`;
 
 
   return `<div class="cal-profile-page"><header class="page-head cal-profile-head"><div><button type="button" class="btn mini ghost" data-action="${admin?'studentProfileBack':'calStudentBack'}">${navIcon('arrow')} Voltar</button><p class="eyebrow">Perfil do aluno</p><h1>${safe(profile.name)}</h1></div><div class="cal-profile-contact">${wa?`<a class="btn light" href="${safeAttr(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''}${phone?`<a class="btn ghost" href="tel:${safeAttr(phone)}">Ligar</a>`:''}${profile.email?`<a class="btn ghost" href="mailto:${safeAttr(profile.email)}">E-mail</a>`:''}</div></header>
@@ -892,6 +915,35 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(name==='calSwitchToClassic'){
    localStorage.setItem('campanella:cal:v9','false');
    toast('Retornando ao calendário clássico.');
+   return renderCalendar();
+  }
+  if(name==='calV9OpenStudentCalendar'){
+   if(event)event.stopPropagation();
+   localStorage.setItem('campanella:cal:v9','true');
+   state.page='agenda';
+   if(!teacherMode()){ui.page='calendar';}
+   await v9.setStudentMode(id,{mode:'month'});
+   return renderCalendar();
+  }
+  if(name==='calProfileCalTab'){
+   state.profileCalTab=element.dataset.tab;
+   return renderCalendar();
+  }
+  if(name==='calProfileCalNav'){
+   const dir=element.dataset.dir;
+   if(dir==='today')state.profileCalDate=today();
+   else if(dir==='prev')state.profileCalDate=monthShift(state.profileCalDate||today(),-1);
+   else if(dir==='next')state.profileCalDate=monthShift(state.profileCalDate||today(),1);
+   return renderCalendar();
+  }
+  if(name==='calProfileCalSelectMonth'){
+   state.profileCalTab='month';
+   state.profileCalDate=element.dataset.month;
+   return renderCalendar();
+  }
+  if(name==='calProfileCalSelectDay'){
+   state.profileCalTab='month';
+   state.profileCalDate=element.dataset.date;
    return renderCalendar();
   }
   if(name.startsWith('calV9')&&v9){
@@ -1185,7 +1237,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   throw new Error('Formulário desconhecido do calendário');
  }
  v9 = createCalendarV9({
-  sb, ui, db, safe, dateBR, today, showModal, closeModal, toast, refresh, render, canAdmin, iconSvg,
+  sb, ui, db, safe, safeAttr, dateBR, today, showModal, closeModal, toast, refresh, render, canAdmin, iconSvg,
   v6: {
    data,
    selectedTeacher: () => selectedTeacher(),
@@ -1194,6 +1246,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    monthView,
    action: (...args) => action(...args),
    renderCalendar: () => renderCalendar(),
+   openStudent: (id, show) => openStudent(id, show),
    reschedule: (id) => reschedule(id),
    skipLesson: (id) => skipLesson(id),
    record: (id) => record(id),

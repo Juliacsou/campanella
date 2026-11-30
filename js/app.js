@@ -1,13 +1,13 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.8.0';
-import {generateContractPdf} from './pdf-contract.js?v=8.8.0';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.8.0';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.8.0';
-import {createCalendar} from './calendar-v6.js?v=8.8.0';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.0';
-import {parseCSV,isoDate} from './csv.js?v=8.8.0';
-import {createOnboarding} from './onboarding-v67.js?v=8.8.0';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.8.0';
+import {TEMPLATES} from './templates.js?v=8.8.1';
+import {generateContractPdf} from './pdf-contract.js?v=8.8.1';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.8.1';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.8.1';
+import {createCalendar} from './calendar-v6.js?v=8.8.1';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.1';
+import {parseCSV,isoDate} from './csv.js?v=8.8.1';
+import {createOnboarding} from './onboarding-v67.js?v=8.8.1';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.8.1';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -872,6 +872,14 @@ function syncPanelRoute(){
  if(h.startsWith('#orcamento/')||h.startsWith('#pre-matricula/')||h.startsWith('#assinar/')||h.startsWith('#entrevista/')||h.startsWith('#professor/')||h.startsWith('#admin/'))return;
  let target='#/visao-geral';
  if(ui.page==='student-profile'&&ui.studentId)target=`#/aluno/${ui.studentId}`;
+ else if(ui.page==='calendar'){
+  const v9State=calendar.v9?.getState();
+  if(v9State?.studentId){
+   target=`#/agenda?aluno=${encodeURIComponent(v9State.studentId)}&v=${encodeURIComponent(v9State.mode||'month')}&d=${encodeURIComponent(v9State.selected||'')}`;
+  }else{
+   target='#/agenda';
+  }
+ }
  else if(PAGE_TO_SLUG[ui.page])target=`#/${PAGE_TO_SLUG[ui.page]}`;
  else if(ui.page)target=`#/${ui.page}`;
  if(location.hash!==target){
@@ -882,12 +890,14 @@ function applyPanelRouteFromHash(){
  if(typeof location==='undefined')return;
  const h=location.hash||'';
  if(!h.startsWith('#/'))return;
- const path=h.slice(2).trim();
- if(!path){
+ const fullPath=h.slice(2).trim();
+ if(!fullPath){
   ui.page='dashboard';
   ui.studentId=null;
   return;
  }
+ const [path, queryString] = fullPath.split('?');
+ const searchParams = new URLSearchParams(queryString || '');
  if(path.startsWith('aluno/')){
   const sid=path.slice(6).split(/[/?#]/)[0].trim();
   if(sid){ui.studentId=sid;ui.page='student-profile';}
@@ -898,6 +908,12 @@ function applyPanelRouteFromHash(){
   if(mapped==='leads'&&ui.page!=='leads')crm.resetTab?.();
   ui.page=mapped;
   ui.studentId=null;
+  if(mapped==='calendar'&&searchParams.get('aluno')){
+   const alunoId=searchParams.get('aluno');
+   const vMode=searchParams.get('v')||'month';
+   const dDate=searchParams.get('d');
+   calendar.v9?.setStudentMode(alunoId,{mode:vMode,date:dDate});
+  }
  }else{
   // Rota desconhecida (D16): voltar com seguranca para visao geral
   ui.page='dashboard';
@@ -5951,7 +5967,7 @@ window.addEventListener('hashchange',async()=>{
  if(ui.user&&ui.role==='admin'&&location.hash.startsWith('#/')){
   const prevPage=ui.page,prevStudent=ui.studentId;
   applyPanelRouteFromHash();
-  if(ui.page!==prevPage||ui.studentId!==prevStudent){
+  if(ui.page!==prevPage||ui.studentId!==prevStudent||(ui.page==='calendar'&&location.hash.includes('aluno='))){
    ensureActiveNavGroupOpen();
    if(ui.page==='student-profile'&&ui.studentId){
     await calendar.openStudent(ui.studentId,false).catch(()=>{});
