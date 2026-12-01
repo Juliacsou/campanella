@@ -9,11 +9,12 @@
  <link rel="preconnect" href="https://fonts.googleapis.com">
  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;500;700;900&display=swap" rel="stylesheet">
- <link rel="stylesheet" href="./css/style.css?v=8.9.0">
- <link rel="stylesheet" href="./css/crm.css?v=8.9.0">
- <link rel="stylesheet" href="./css/calendar-v6.css?v=8.9.0">
- <link rel="stylesheet" href="./css/calendar-v9.css?v=8.9.0">
- <link rel="stylesheet" href="./css/onboarding-v67.css?v=8.9.0">
+ <link rel="stylesheet" href="./css/style.css?v=8.9.1">
+ <link rel="stylesheet" href="./css/crm.css?v=8.9.1">
+ <link rel="stylesheet" href="./css/calendar-v6.css?v=8.9.1">
+ <link rel="stylesheet" href="./css/calendar-v9.css?v=8.9.1">
+ <link rel="stylesheet" href="./css/student-portal.css?v=8.9.1">
+ <link rel="stylesheet" href="./css/onboarding-v67.css?v=8.9.1">
  <script defer src="https://unpkg.com/pizzip@3.2.0/dist/pizzip.js"></script>
  <script defer src="https://unpkg.com/docxtemplater@3.71.0/build/docxtemplater.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.11.0/mammoth.browser.min.js"></script>
@@ -81,7 +82,22 @@
    }
   }, 16000);
  </script>
- <script type="module" src="./js/app.js?v=8.9.0"></script>
+ <script type="module">
+  if (location.hash && location.hash.startsWith('#portal/')) {
+   import('./js/student-portal.js?v=8.9.1').then(function(m) {
+    return m.startStudentPortal(location.hash.slice(8), {
+     supaUrl: 'https://tyxmskdgbnrcaacwwkhi.supabase.co',
+     anonKey: 'sb_publishable_Q9UBmlwOl9S5Ew7UwLn_rw_U-iHrCqF'
+    });
+   }).catch(function() {});
+   window.addEventListener('hashchange', function() { location.reload(); });
+  } else {
+   var s = document.createElement('script');
+   s.type = 'module';
+   s.src = './js/app.js?v=8.9.1';
+   document.head.appendChild(s);
+  }
+ </script>
 </head>
 <body>
  <div id="app" aria-live="polite">

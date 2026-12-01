@@ -1,11 +1,13 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.0';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.0';
-import {createClassReport} from './class-report.js?v=8.9.0';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.1';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.1';
+import {createClassReport} from './class-report.js?v=8.9.1';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.1';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
  let v9;
  const classReport = createClassReport({sb,ui,db,safe,safeAttr:(x)=>x==null?'':String(x).replace(/"/g,'&quot;'),dateBR,today,showModal,closeModal,toast,refresh,render,canAdmin,iconSvg});
+ const studentPortal = createStudentPortalTeamController({sb,showModal,toast,school:()=>ui.schoolId});
  const weekNames=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
  const shortDays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
  let state={selected:today(),mode:'week',teacher:'all',snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',studentId:null,studentProfile:null,studentReports:[],rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
@@ -1033,7 +1035,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   </div>`;
 
 
-  return `<div class="cal-profile-page"><header class="page-head cal-profile-head"><div><button type="button" class="btn mini ghost" data-action="${admin?'studentProfileBack':'calStudentBack'}">${navIcon('arrow')} Voltar</button><p class="eyebrow">Perfil do aluno</p><h1>${safe(profile.name)}</h1></div><div class="cal-profile-contact">${wa?`<a class="btn light" href="${safeAttr(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''}${phone?`<a class="btn ghost" href="tel:${safeAttr(phone)}">Ligar</a>`:''}${profile.email?`<a class="btn ghost" href="mailto:${safeAttr(profile.email)}">E-mail</a>`:''}</div></header>
+  return `<div class="cal-profile-page"><header class="page-head cal-profile-head"><div><button type="button" class="btn mini ghost" data-action="${admin?'studentProfileBack':'calStudentBack'}">${navIcon('arrow')} Voltar</button><p class="eyebrow">Perfil do aluno</p><h1>${safe(profile.name)}</h1></div><div class="cal-profile-contact"><button type="button" class="btn light" data-action="calOpenStudentPortalModal" data-id="${safeAttr(profile.id)}" data-name="${safeAttr(profile.name||'')}">🔗 Link do aluno</button>${wa?`<a class="btn light" href="${safeAttr(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''}${phone?`<a class="btn ghost" href="tel:${safeAttr(phone)}">Ligar</a>`:''}${profile.email?`<a class="btn ghost" href="mailto:${safeAttr(profile.email)}">E-mail</a>`:''}</div></header>
   ${basic}
   ${accordion('Contratos e Matrículas',`${adminSections?.contractCount??contracts.length} matrícula(s) vinculada(s)`,contractCards,'school')}
   ${accordion('Aulas e Horários',`${total} aula(s) contratada(s) · ${future.length} futura(s)`,scheduleCards,'calendar')}
@@ -1152,6 +1154,16 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    const id=element.dataset.id;
    closeModal();
    return classReport.openDrawer(id,{onSaved:()=>reload()});
+  }
+  if(name==='calOpenStudentPortalModal'){
+   const stId=element.dataset.id||id||state.studentProfile?.id;
+   const stName=element.dataset.name||state.studentProfile?.name||'Aluno';
+   const duoId=element.dataset.duoId||null;
+   const duoName=element.dataset.duoName||null;
+   return studentPortal.openModal(stId,{studentName:stName,duoPartnerId:duoId,duoPartnerName:duoName});
+  }
+  if(['calPortalSwitchStudent','calPortalCopy','calPortalToggleCount','calPortalRegenerate','calPortalRevoke'].includes(name)){
+   return studentPortal.handleAction(name,element);
   }
   if(name==='ccChangeReportFilter'){
    state.reportFilterPeriod=element.value;

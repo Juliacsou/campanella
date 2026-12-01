@@ -1,19 +1,23 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.0';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.0';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.0';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.0';
-import {createCalendar} from './calendar-v6.js?v=8.9.0';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.0';
-import {parseCSV,isoDate} from './csv.js?v=8.9.0';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.0';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.0';
+import {TEMPLATES} from './templates.js?v=8.9.1';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.1';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.1';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.1';
+import {createCalendar} from './calendar-v6.js?v=8.9.1';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.1';
+import {parseCSV,isoDate} from './csv.js?v=8.9.1';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.1';
+import {startStudentPortal} from './student-portal.js?v=8.9.1';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.1';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
 const SUPA_URL = 'https://tyxmskdgbnrcaacwwkhi.supabase.co';
 const KEY = 'sb_publishable_Q9UBmlwOl9S5Ew7UwLn_rw_U-iHrCqF';
-const sb=createClient(SUPA_URL,KEY);
+const IS_PUBLIC_PORTAL = typeof location !== 'undefined' && location.hash.startsWith('#portal/');
+const sb = IS_PUBLIC_PORTAL
+ ? createClient(SUPA_URL, KEY, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } })
+ : createClient(SUPA_URL, KEY);
 // Campanella V6: calendario interno. As integracoes de assinaturas/Drive seguem suspensas.
 const EXTERNAL_SIGNATURE_ENABLED=false;
 const db={leads:[],interviews:[],packages:[],students:[],contracts:[],profiles:[],teachers:[],contract_types:[],school_settings:[],interview_invites:[],external_signatures:[],crm_followups:[],crm_appointments:[],crm_activities:[],crm_pipeline_columns:[],crm_tags:[]};
@@ -869,7 +873,7 @@ const SLUG_TO_PAGE=Object.fromEntries(Object.entries(PAGE_TO_SLUG).map(([k,v])=>
 function syncPanelRoute(){
  if(typeof history==='undefined'||typeof location==='undefined'||!ui.user)return;
  const h=location.hash||'';
- if(h.startsWith('#orcamento/')||h.startsWith('#pre-matricula/')||h.startsWith('#assinar/')||h.startsWith('#entrevista/')||h.startsWith('#professor/')||h.startsWith('#admin/'))return;
+ if(h.startsWith('#portal/')||h.startsWith('#orcamento/')||h.startsWith('#pre-matricula/')||h.startsWith('#assinar/')||h.startsWith('#entrevista/')||h.startsWith('#professor/')||h.startsWith('#admin/'))return;
  let target='#/visao-geral';
  if(ui.page==='student-profile'&&ui.studentId)target=`#/aluno/${ui.studentId}`;
  else if(ui.page==='calendar'){
@@ -1038,6 +1042,7 @@ function withTimeout(promise, ms, fallbackValue=undefined, opName='Operação'){
 }
 let initAttemptCount=0;
 async function initialize(){
+ if(location.hash.startsWith('#portal/'))return publicPortalStart(location.hash.slice(8));
  if(location.hash.startsWith('#orcamento/'))return publicOrcamentoStart(location.hash.slice(11));
  if(location.hash.startsWith('#pre-matricula/'))return publicStart(location.hash.slice(15));
  if(location.hash.startsWith('#assinar/'))return publicStart(location.hash.slice(9));
@@ -3949,7 +3954,7 @@ document.addEventListener('click',async e=>{
  if(action==='setThemeMode'){window.setThemeMode(x.dataset.mode);return;}
  if(action==='toggleNavGroup'){toggleNavGroup(x.dataset.group, e);return;}
  if(action==='toggleSidebar'){toggleSidebar();return;}
- if(!['calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
+ if(!['calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
  try{
  if(action.startsWith('onb'))return await onboarding.action(action,x);
  if(action.startsWith('cal'))return await calendar.action(action,x,e);
@@ -5302,6 +5307,11 @@ async function externalSave(f){
  $('.sign-main').innerHTML='<section class="sign-panel"><h1>Ficha salva!</h1><p class="muted">As informações da entrevista foram registradas com sucesso.</p></section>';
 }
 
+function publicPortalStart(token){
+ ui.user=null;
+ return startStudentPortal(token,{supaUrl:SUPA_URL,anonKey:KEY,themeToggleMarkup});
+}
+
 let publicBudgetData=null;
 function publicOrcamentoStart(token){
  ui.user=null;
@@ -5963,7 +5973,7 @@ async function completePreEnrollment(f){
 }
 window.addEventListener('hashchange',async()=>{
  if(location.hash.includes('access_token=')||location.hash.includes('error='))return;
- if(location.hash.startsWith('#assinar/')||location.hash.startsWith('#pre-matricula/')||location.hash.startsWith('#entrevista/')||location.hash.startsWith('#orcamento/')||location.hash.startsWith('#professor/')||location.hash.startsWith('#admin/')){location.reload();return;}
+ if(location.hash.startsWith('#portal/')||location.hash.startsWith('#assinar/')||location.hash.startsWith('#pre-matricula/')||location.hash.startsWith('#entrevista/')||location.hash.startsWith('#orcamento/')||location.hash.startsWith('#professor/')||location.hash.startsWith('#admin/')){location.reload();return;}
  if(ui.user&&ui.role==='admin'&&location.hash.startsWith('#/')){
   const prevPage=ui.page,prevStudent=ui.studentId;
   applyPanelRouteFromHash();
@@ -5976,13 +5986,15 @@ window.addEventListener('hashchange',async()=>{
   }
  }
 });
-sb.auth.onAuthStateChange((event)=>{
- if(event==='PASSWORD_RECOVERY'){
-  history.replaceState({},'',location.pathname+'?recuperar=1');
-  ui.user=null;
-  $('#app').innerHTML=newPasswordPage();
- }
-});
+if(!IS_PUBLIC_PORTAL){
+ sb.auth.onAuthStateChange((event)=>{
+  if(event==='PASSWORD_RECOVERY'){
+   history.replaceState({},'',location.pathname+'?recuperar=1');
+   ui.user=null;
+   $('#app').innerHTML=newPasswordPage();
+  }
+ });
+}
 initialize().catch(errors);
 if(typeof window!=='undefined'){
  window.campanellaTest={db,ui,sb,save,refresh,initialize,lookup,manualContractHTML,contractPdfBase64,downloadManualContract,render,closeModal,studentDetail,studentForm,exportStudentsCSV,manualEnrollmentForm,calendar,crm,isBusy:()=>appBusy};

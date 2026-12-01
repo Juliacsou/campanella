@@ -1,7 +1,7 @@
-import { createClassReport } from './class-report.js?v=8.9.0';
+import { createClassReport } from './class-report.js?v=8.9.1';
 
 // Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.9.0 — Fase 4: Class Report (Diário de Classe & Lições de Casa)
+// Versão 8.9.1 — Fase 5: Link do Aluno sem Login (Portal Simples)
 
 export function createCalendarV9({
   sb,
@@ -691,8 +691,18 @@ export function createCalendarV9({
           </div>
         </div>
 
-        <!-- Abrir Perfil Completo -->
-        <div style="margin-top:auto;padding-top:8px;">
+        <!-- Link do Aluno + Abrir Perfil Completo -->
+        <div style="margin-top:auto;padding-top:8px;display:flex;flex-direction:column;gap:8px;">
+          ${(() => {
+            const targetId = s.student_id || state.studentId;
+            const duoId = s.student2_id && s.student2_id !== targetId ? s.student2_id : '';
+            const duoParts = duoId && String(sName || '').includes(' & ') ? String(sName).split(' & ') : [sName, ''];
+            const name1 = duoParts[0] || sName;
+            const name2 = duoParts[1] || profile?.contracts?.find((c) => c.partner_id === duoId)?.partner_name || '';
+            return `<button type="button" class="btn light block" data-action="calOpenStudentPortalModal" data-id="${safeAttr(targetId)}" data-name="${safeAttr(name1)}"${duoId ? ` data-duo-id="${safeAttr(duoId)}" data-duo-name="${safeAttr(name2)}"` : ''}>
+              🔗 Link do aluno
+            </button>`;
+          })()}
           <button type="button" class="btn light block cc-drawer-open-btn" data-action="calV9OpenFullProfile" data-id="${safeAttr(s.student_id || state.studentId)}">
             Abrir perfil completo →
           </button>
