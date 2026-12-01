@@ -1227,3 +1227,479 @@
   color: var(--cc-absent-border, #ef4444) !important;
 }
 
+/* ==============================================================================
+   Fase 4: Class Report (Diário de Classe & Lições de Casa)
+   ============================================================================== */
+
+/* Notebook icon & attention badge on calendar pills & cards */
+.cc-has-report-icon {
+  display: inline-block;
+  margin-left: 3px;
+  font-size: 11px;
+  line-height: 1;
+  vertical-align: middle;
+}
+.cc-unrecorded-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--cc-absent-bg, #fef2f2);
+  color: var(--cc-absent-text, #991b1b);
+  border: 1px solid var(--cc-absent-border, #ef4444);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  line-height: 1.2;
+}
+
+/* Metric unrecorded counter in toolbar */
+.cc-metric-unrecorded {
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.cc-metric-unrecorded:hover {
+  transform: translateY(-1px);
+}
+.cc-metric-unrecorded.has-unrecorded strong {
+  color: var(--cc-absent-border, #ef4444) !important;
+}
+
+/* Drawer Overlay & Backdrop */
+.cc-report-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+.cc-report-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 1051;
+  animation: ccFadeIn 0.2s ease-out;
+}
+@keyframes ccFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Drawer Sidebar */
+.cc-report-drawer {
+  position: relative;
+  z-index: 1052;
+  width: 480px;
+  max-width: 100%;
+  height: 100vh;
+  background: var(--cc-bg, #ffffff);
+  border-left: 1px solid var(--cc-border, #e2e8f0);
+  box-shadow: -6px 0 28px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: ccSlideLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes ccSlideLeft {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+/* Drawer Header */
+.cc-report-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--cc-border, #e2e8f0);
+  background: var(--cc-bg, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.cc-report-head-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.cc-report-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--primary, #ea580c);
+}
+.cc-report-close-btn {
+  background: none;
+  border: none;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--cc-muted, #64748b);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.cc-report-close-btn:hover {
+  background: var(--bg-hover, #f1f5f9);
+  color: var(--cc-text, #1e293b);
+}
+.cc-report-student-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--cc-text, #1e293b);
+}
+.cc-report-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--cc-muted, #64748b);
+}
+.cc-report-lesson-num {
+  font-weight: 600;
+  color: var(--cc-text, #1e293b);
+}
+.cc-report-duo-banner {
+  background: var(--cc-amber-bg, #fef3c7);
+  border: 1px solid var(--cc-amber-border, #f59e0b);
+  color: var(--cc-amber-text, #92400e);
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  line-height: 1.35;
+}
+.cc-report-draft-indicator {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* Drawer Form Body */
+.cc-report-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.cc-report-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cc-report-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cc-report-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cc-text, #1e293b);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cc-badge-required {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--cc-absent-border, #ef4444);
+  background: var(--cc-absent-bg, #fef2f2);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.cc-copy-prev-btn {
+  font-size: 11px;
+  padding: 2px 8px;
+  color: var(--primary, #ea580c);
+}
+
+/* Presence Radios in Drawer */
+.cc-presence-options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.cc-presence-radio {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--cc-bg-card, #f8fafc);
+  border: 1px solid var(--cc-border, #e2e8f0);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cc-presence-radio input[type="radio"] {
+  display: none;
+}
+.cc-presence-radio.is-selected {
+  border-color: var(--primary, #ea580c);
+  background: rgba(234, 88, 12, 0.05);
+  box-shadow: 0 0 0 1px var(--primary, #ea580c);
+}
+.cc-presence-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.cc-presence-dot.dot-completed {
+  background: var(--cc-completed-border, #10b981);
+}
+.cc-presence-dot.dot-absent {
+  background: var(--cc-absent-border, #ef4444);
+}
+.cc-presence-dot.dot-reschedule {
+  background: var(--cc-scheduled-border, #0284c7);
+}
+.cc-presence-text {
+  display: flex;
+  flex-direction: column;
+}
+.cc-presence-text strong {
+  font-size: 13px;
+  color: var(--cc-text, #1e293b);
+}
+.cc-presence-text small {
+  font-size: 11px;
+  color: var(--cc-muted, #64748b);
+}
+.cc-presence-readonly {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--cc-bg-card, #f8fafc);
+  border: 1px solid var(--cc-border, #e2e8f0);
+  border-radius: 8px;
+}
+
+/* Inputs & Textareas */
+.cc-report-textarea {
+  width: 100%;
+  border: 1px solid var(--cc-border, #e2e8f0);
+  background: var(--cc-bg, #ffffff);
+  color: var(--cc-text, #1e293b);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  transition: border-color 0.15s;
+}
+.cc-report-textarea:focus {
+  outline: none;
+  border-color: var(--primary, #ea580c);
+}
+.cc-char-counter {
+  font-size: 11px;
+  color: var(--cc-muted, #64748b);
+  text-align: right;
+  margin-top: 2px;
+}
+.cc-report-date-input {
+  border: 1px solid var(--cc-border, #e2e8f0);
+  background: var(--cc-bg, #ffffff);
+  color: var(--cc-text, #1e293b);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+/* Links List */
+.cc-links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cc-link-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cc-link-title {
+  width: 38%;
+  border: 1px solid var(--cc-border, #e2e8f0);
+  background: var(--cc-bg, #ffffff);
+  color: var(--cc-text, #1e293b);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.cc-link-url {
+  flex: 1;
+  border: 1px solid var(--cc-border, #e2e8f0);
+  background: var(--cc-bg, #ffffff);
+  color: var(--cc-text, #1e293b);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+/* Switch Toggle */
+.cc-report-switch-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--cc-border, #e2e8f0);
+  border-bottom: 1px solid var(--cc-border, #e2e8f0);
+}
+.cc-toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+}
+.cc-toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.cc-toggle-slider {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background-color: #cbd5e1;
+  transition: 0.2s;
+  border-radius: 24px;
+}
+.cc-toggle-slider:before {
+  position: absolute;
+  content: "";
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: 0.2s;
+  border-radius: 50%;
+}
+input:checked + .cc-toggle-slider {
+  background-color: var(--primary, #ea580c);
+}
+input:checked + .cc-toggle-slider:before {
+  transform: translateX(20px);
+}
+
+/* Drawer Footer */
+.cc-report-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--cc-border, #e2e8f0);
+  background: var(--cc-bg, #ffffff);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* Profile Class Report Table */
+.cc-profile-reports-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.cc-profile-reports-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.cc-reports-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.cc-checkbox-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.cc-reports-table-wrap {
+  border: 1px solid var(--cc-border, #e2e8f0);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.cc-reports-table tbody tr:hover {
+  background: var(--bg-hover, #f8fafc);
+}
+.cc-report-row.is-unrecorded-row {
+  background: rgba(239, 68, 68, 0.03);
+}
+.cc-cell-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* Profile Homework Cards */
+.cc-homework-card {
+  background: var(--cc-bg, #ffffff);
+  border: 1px solid var(--cc-border, #e2e8f0);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cc-homework-card.is-overdue {
+  border-left: 4px solid var(--cc-muted, #94a3b8);
+}
+.cc-hw-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cc-hw-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cc-text, #1e293b);
+  white-space: pre-line;
+}
+.cc-hw-links {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--cc-border, #e2e8f0);
+}
+
+/* Mobile Responsiveness (<=768px) */
+@media (max-width: 768px) {
+  .cc-report-drawer {
+    width: 100%;
+    height: 100%;
+  }
+  .cc-report-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.05);
+  }
+}
+

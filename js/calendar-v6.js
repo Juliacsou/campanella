@@ -1,12 +1,14 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.8.2';
-import {createCalendarV9} from './calendar-v9.js?v=8.8.2';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.0';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.0';
+import {createClassReport} from './class-report.js?v=8.9.0';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
  let v9;
+ const classReport = createClassReport({sb,ui,db,safe,safeAttr:(x)=>x==null?'':String(x).replace(/"/g,'&quot;'),dateBR,today,showModal,closeModal,toast,refresh,render,canAdmin,iconSvg});
  const weekNames=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
  const shortDays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
- let state={selected:today(),mode:'week',teacher:'all',snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',studentId:null,studentProfile:null,rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
+ let state={selected:today(),mode:'week',teacher:'all',snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',studentId:null,studentProfile:null,studentReports:[],rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
  const call=async (method,params={})=>{const {data,error}=await sb.rpc(method,params);if(error)throw error;return data;};
  const iso=(d)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  const parse=(s)=>new Date((s||today())+'T12:00:00');
@@ -186,9 +188,11 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   return `<div class="shell cal-teacher-shell"><aside class="sidebar">${typeof window!=='undefined'&&window.brandMarkup?window.brandMarkup(true):'<div class="brand" aria-label="Campanella"><img class="brand-logo brand-logo-horizontal brand-logo-light" src="./assets/img/logo-horizontal-color.png" alt="Campanella"><img class="brand-logo brand-logo-icon brand-logo-light" src="./assets/img/logo-icon-color.png" alt="Campanella"></div>'}<div class="sidebar-current"><span class="sidebar-current-label">ESCOLA</span><span class="sidebar-current-name">${safe(ui.teacherSchoolName||'Minha escola')}</span>${ui.teacherAccess?.length>1?`<div class="cal-school-picker">${ui.teacherAccess.map(m=>`<button type="button" class="btn mini ${ui.schoolId===m.school_id?'':'light'}" data-action="calSwitchTeacherSchool" data-id="${m.school_id}">${safe(m.school_name)}</button>`).join('')}</div>`:''}${ui.schools?.length?`<button type="button" class="btn mini light" style="margin-top:8px;width:100%" data-action="switchToAdminMode">Painel administrativo</button>`:''}</div><nav class="nav cal-teacher-nav">${navItems.map(([key,icon,label])=>`<button class="nav-btn ${state.page===key?'active':''}" data-action="calTeacherPage" data-page="${key}"><span class="cal-nav-icon" aria-hidden="true">${navIcon(icon)}</span><span>${label}</span></button>`).join('')}</nav><div class="sidebar-bottom"><div class="small muted" style="padding:14px">${safe(ui.user?.email||'')}</div><button class="btn mini light" style="margin:10px" data-action="logout">Sair da conta</button></div></aside><div class="workspace"><div class="topbar"><b>${safe(teacherPageTitle())}</b><div class="topbar-right">${(typeof window!=='undefined'&&window.themeToggleMarkup?window.themeToggleMarkup():'')}<span class="topbar-chip">Professor</span></div></div><main id="pageContent" class="content"></main></div></div>`;
  }
  function dayCard(l){
-  const actions=(l.status==='scheduled'||l.status==='needs_reschedule')?`<details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Ações da aula"><span>Ações</span> <span aria-hidden="true">⌄</span></summary><div class="contract-actions-popover" role="menu"><button type="button" role="menuitem" class="contract-menu-item" data-action="calReschedule" data-id="${l.id}">Reagendar para data</button><button type="button" role="menuitem" class="contract-menu-item" data-action="calSkipLesson" data-id="${l.id}">Pular data (jogar p/ o final)</button>${l.status==='scheduled'?`<button type="button" role="menuitem" class="contract-menu-item" data-action="calRecord" data-id="${l.id}">Registrar aula</button>`:''}</div></details>`:'';
-  const name=safe(l.student_name||'Aluno');
-  return `<div class="cal-lesson ${l.status==='needs_reschedule'?'is-pending':''}"><div class="cal-lesson-time">${safe(niceTime(l.time)||'—')}<small>${l.duration} min</small></div><div class="cal-lesson-text"><strong>${name}</strong><span>Aula ${l.lesson_number}/${safe(l.total||'?')} · ${safe(teacherName(l.teacher_id))}</span><small class="cal-status cal-status-${safe(l.status)}">${safe(textStatus(l.status))}</small></div><div class="cal-lesson-actions">${actions}</div></div>`;
+  const canReport = l.status !== 'cancelled' && l.date && l.date <= today();
+  const reportBtn = canReport ? `<button type="button" class="btn mini ${l.has_report?'light':'primary'}" data-action="calOpenClassReport" data-id="${l.id}">${l.has_report?'📖 Report':'Registrar'}</button>` : '';
+  const actions=(l.status==='scheduled'||l.status==='needs_reschedule'||canReport)?`<details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Ações da aula"><span>Ações</span> <span aria-hidden="true">⌄</span></summary><div class="contract-actions-popover" role="menu">${canReport?`<button type="button" role="menuitem" class="contract-menu-item" data-action="calOpenClassReport" data-id="${l.id}">${l.has_report?'Ver Class Report':'Registrar Class Report'}</button>`:''}<button type="button" role="menuitem" class="contract-menu-item" data-action="calReschedule" data-id="${l.id}">Reagendar para data</button><button type="button" role="menuitem" class="contract-menu-item" data-action="calSkipLesson" data-id="${l.id}">Pular data (jogar p/ o final)</button>${l.status==='scheduled'?`<button type="button" role="menuitem" class="contract-menu-item" data-action="calRecord" data-id="${l.id}">Registrar aula</button>`:''}</div></details>`:'';
+  const name=safe(l.student_name||'Aluno') + (l.has_report ? ' 📖' : '');
+  return `<div class="cal-lesson ${l.status==='needs_reschedule'?'is-pending':''}"><div class="cal-lesson-time">${safe(niceTime(l.time)||'—')}<small>${l.duration} min</small></div><div class="cal-lesson-text"><strong>${name}</strong><span>Aula ${l.lesson_number}/${safe(l.total||'?')} · ${safe(teacherName(l.teacher_id))}</span><small class="cal-status cal-status-${safe(l.status)}">${safe(textStatus(l.status))}</small></div><div class="cal-lesson-actions" style="display:flex;align-items:center;gap:6px;">${reportBtn}${actions}</div></div>`;
  }
  function interviewDayCard(iv){return `<div class="cal-lesson is-interview"><div class="cal-lesson-time">${safe(niceTime(iv.time)||'—')}<small>${Number(iv.duration||30)} min</small></div><div class="cal-lesson-text"><strong>Entrevista · ${safe(iv.student_name||'Lead')}</strong><span>${safe(iv.service||'Entrevista comercial')} · ${safe(teacherName(iv.teacher_id))}</span><small class="cal-status cal-status-interview">${iv.state==='completed'?'Entrevista realizada':'Entrevista agendada'}</small></div><div class="cal-lesson-actions">${control('calInterview','Ver entrevista',`data-id="${safeAttr(iv.id)}"`,'light')}</div></div>`;}
  function dayView(){
@@ -736,7 +740,8 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const l=data().lessons.find(x=>x.id===id)||lessonById(id);if(!l)throw new Error('Aula não encontrada');
   const isDone=l.status==='completed';
   const isCancelled=l.status==='cancelled';
-  showModal(`<div class="eyebrow">Aula ${l.lesson_number} de ${safe(l.total||'?')}</div><h2>${safe(l.student_name)}</h2><div class="detail-grid"><div class="detail-item"><span>Data</span><strong>${escapeDate(l.date)}</strong></div><div class="detail-item"><span>Horário</span><strong>${safe(niceTime(l.time)||'A definir')}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(teacherName(l.teacher_id))}</strong></div><div class="detail-item"><span>Status</span><strong>${safe(textStatus(l.status))}</strong></div></div><div class="form-footer" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button class="btn ghost" type="button" data-action="close">Fechar</button>${!isDone&&!isCancelled?control('calCancelLesson','Cancelar aula',`data-id="${l.id}"`,'ghost'):''}${!isDone?control('calDeleteLesson','Excluir aula',`data-id="${l.id}"`,'danger'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${l.id}"`,'ghost'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${l.id}"`):''}${l.status==='scheduled'?control('calRecord','Registrar aula',`data-id="${l.id}"`,''):''}</div>`);
+  const canReport=(l.date||l.scheduled_date)<=today()&&!isCancelled;
+  showModal(`<div class="eyebrow">Aula ${l.lesson_number} de ${safe(l.total||'?')}</div><h2>${safe(l.student_name)}</h2><div class="detail-grid"><div class="detail-item"><span>Data</span><strong>${escapeDate(l.date)}</strong></div><div class="detail-item"><span>Horário</span><strong>${safe(niceTime(l.time)||'A definir')}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(teacherName(l.teacher_id))}</strong></div><div class="detail-item"><span>Status</span><strong>${safe(textStatus(l.status))}</strong></div></div><div class="form-footer" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end"><button class="btn ghost" type="button" data-action="close">Fechar</button>${canReport?control('calOpenClassReport',(l.has_report?'📖 Ver Class Report':'📖 Registrar Class Report'),`data-id="${l.id}"`,'light'):''}${!isDone&&!isCancelled?control('calCancelLesson','Cancelar aula',`data-id="${l.id}"`,'ghost'):''}${!isDone?control('calDeleteLesson','Excluir aula',`data-id="${l.id}"`,'danger'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${l.id}"`,'ghost'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${l.id}"`):''}${l.status==='scheduled'?control('calRecord','Registrar aula',`data-id="${l.id}"`,''):''}</div>`);
  }
  function pauseDetail(id){
   const p=(data().pauses||[]).find(x=>x.id===id);
@@ -871,6 +876,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
          </div>
          <div class="cc-day-menu-item-actions">
           <button type="button" class="btn mini light" data-action="calLesson" data-id="${l.id}">Detalhes</button>
+           ${d <= today() && !isCancelled ? `<button type="button" class="btn mini primary" data-action="calOpenClassReport" data-id="${l.id}">Class Report</button>` : ''}
           ${!isDone && !isCancelled ? `<button type="button" class="btn mini light" data-action="calReschedule" data-id="${l.id}">Reagendar</button>` : ''}
           ${l.status==='scheduled' ? `<button type="button" class="btn mini" data-action="calRecord" data-id="${l.id}">Registrar</button>` : ''}
           ${!isDone && !isCancelled ? `<button type="button" class="btn mini ghost danger-text" data-action="calCancelLesson" data-id="${l.id}" title="Cancelar aula">✕</button>` : ''}
@@ -939,8 +945,14 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  async function openStudent(id,show=true){
   if(!id)throw new Error('Aluno não identificado.');
   if(!state.snapshot||state.snapshotSchool!==school())await load();
-  const profile=await call('calendar_student_profile',{p_school:school(),p_student:id});
-  if(state.studentId!==id)state.studentLessonsTab='future';state.studentId=id;state.studentProfile=profile;
+  const [profile, reports] = await Promise.all([
+   call('calendar_student_profile',{p_school:school(),p_student:id}),
+   call('student_reports_list',{p_school:school(),p_student:id}).catch(()=>[])
+  ]);
+  if(state.studentId!==id)state.studentLessonsTab='future';
+  state.studentId=id;
+  state.studentProfile=profile;
+  state.studentReports=Array.isArray(reports)?reports:[];
   if(show){if(teacherMode()){state.page='student-profile';renderCalendar();}else{ui.studentReturnPage=ui.page;ui.studentId=id;ui.page='student-profile';render();}}
   return profile;
  }
@@ -987,11 +999,20 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const profileCalTab=state.profileCalTab||'month';
   const profileCalDate=state.profileCalDate||today();
   const profileCalHtml=v9&&v9.studentProfileCalendarView?v9.studentProfileCalendarView(profile,profileCalTab,profileCalDate):'';
+  const reportTabHtml=classReport?classReport.renderStudentProfileReportTab(profile.id,school(),state.studentReports||[],{
+   period:state.reportFilterPeriod||'all',
+   onlyHomework:!!state.reportOnlyHomework,
+   onlyUnrecorded:!!state.reportOnlyUnrecorded,
+   sortDir:state.reportSortDir||'desc'
+  }):'';
+  const homeworkTabHtml=classReport?classReport.renderStudentProfileHomeworkTab(state.studentReports||[]):'';
   const scheduleCards=`<div class="cc-profile-cal-container">
    <div class="cc-profile-tab-bar">
     <div class="cc-segmented" role="tablist">
      <button type="button" class="cc-seg-btn ${profileCalTab==='month'?'active':''}" data-action="calProfileCalTab" data-tab="month">Mês</button>
      <button type="button" class="cc-seg-btn ${profileCalTab==='year'?'active':''}" data-action="calProfileCalTab" data-tab="year">Ano</button>
+     <button type="button" class="cc-seg-btn ${profileCalTab==='report'?'active':''}" data-action="calProfileCalTab" data-tab="report">Class Report</button>
+     <button type="button" class="cc-seg-btn ${profileCalTab==='homework'?'active':''}" data-action="calProfileCalTab" data-tab="homework">Lição de casa</button>
      <button type="button" class="cc-seg-btn ${profileCalTab==='list'?'active':''}" data-action="calProfileCalTab" data-tab="list">Lista</button>
     </div>
     ${profileCalTab==='month'?`
@@ -1003,7 +1024,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
      </div>
     `:''}
    </div>
-   ${profileCalTab==='list'?'':profileCalHtml}
+   ${profileCalTab==='report'?reportTabHtml:(profileCalTab==='homework'?homeworkTabHtml:(profileCalTab==='list'?'':profileCalHtml))}
   </div>
   <div class="cal-profile-list-view" style="${profileCalTab==='list'?'':'display:none;'}">
    <div class="cal-profile-metrics"><div><strong>${total}</strong><span>Aulas contratadas</span></div>${doneBefore>0?`<div><strong>${doneBefore}</strong><span>Antes da implantação</span></div>`:''}<div><strong>${completed.length}</strong><span>${doneBefore>0?'Realizadas no sistema':'Realizadas'}</span></div><div><strong>${future.length}</strong><span>Futuras</span></div><div><strong>${pending.length}</strong><span>A reagendar</span></div></div>
@@ -1124,6 +1145,28 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   }
   if(name==='calProfileCalTab'){
    state.profileCalTab=element.dataset.tab;
+   return renderCalendar();
+  }
+  if(name==='calOpenClassReport'||name==='ccOpenReportRow'){
+   if(event)event.stopPropagation();
+   const id=element.dataset.id;
+   closeModal();
+   return classReport.openDrawer(id,{onSaved:()=>reload()});
+  }
+  if(name==='ccChangeReportFilter'){
+   state.reportFilterPeriod=element.value;
+   return renderCalendar();
+  }
+  if(name==='ccToggleReportHomework'){
+   state.reportOnlyHomework=!!element.checked;
+   return renderCalendar();
+  }
+  if(name==='ccToggleReportUnrecorded'){
+   state.reportOnlyUnrecorded=!!element.checked;
+   return renderCalendar();
+  }
+  if(name==='ccToggleSortDir'){
+   state.reportSortDir=state.reportSortDir==='asc'?'desc':'asc';
    return renderCalendar();
   }
   if(name==='calProfileCalNav'){
@@ -1532,6 +1575,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
   openDayMenu,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
   getSelected:()=>state.selected,setSelected:(d)=>{state.selected=d;},
-  dayView,weekView,monthView,selectedTeacher:()=>selectedTeacher(),v9,
+  dayView,weekView,monthView,selectedTeacher:()=>selectedTeacher(),v9,classReport,
   async updateTeacherProfile(name){const n=String(name||'').trim();if(n.length<2||n.length>120)throw new Error('Informe um nome válido.');await call('calendar_update_my_teacher_name',{p_school:school(),p_name:n});await load();}};
 }

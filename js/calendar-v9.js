@@ -1,5 +1,7 @@
+import { createClassReport } from './class-report.js?v=8.9.0';
+
 // Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.8.2 — Fase 3: Pausa do Aluno e Manipulação Direta no Calendário
+// Versão 8.9.0 — Fase 4: Class Report (Diário de Classe & Lições de Casa)
 
 export function createCalendarV9({
   sb,
@@ -18,6 +20,23 @@ export function createCalendarV9({
   iconSvg,
   v6
 }) {
+  const classReport = createClassReport({
+    sb,
+    ui,
+    db,
+    safe,
+    safeAttr,
+    dateBR,
+    today,
+    showModal,
+    closeModal,
+    toast,
+    refresh,
+    render,
+    canAdmin,
+    iconSvg
+  });
+
   const WEEK_STARTS_ON = 0; // 0 = Domingo, 1 = Segunda
   const weekNames = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
   const shortDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -548,6 +567,11 @@ export function createCalendarV9({
 
     const studentLabel = state.studentId ? 'Aulas do pacote' : 'Alunos vinculados';
 
+    const unrecorded = getSnapshot().lessons.filter((l) =>
+      l.status === 'scheduled' && l.date && l.date < today() && (!teacher || l.teacher_id === teacher) &&
+      (!state.studentId || l.student_id === state.studentId || l.student2_id === state.studentId || (state.studentData?.contract_id && l.contract_id === state.studentData.contract_id))
+    );
+
     return `
       <div class="cc-metrics">
         <div class="cc-metric-card">
@@ -565,6 +589,10 @@ export function createCalendarV9({
         <div class="cc-metric-card ${pending ? 'attention' : ''}">
           <strong>${pending}</strong>
           <span>Aulas a reagendar</span>
+        </div>
+        <div class="cc-metric-card cc-metric-unrecorded ${unrecorded.length > 0 ? 'has-unrecorded attention' : ''}" data-action="calV9OpenUnrecorded" title="Aulas passadas ainda sem registro de presença/report. Clique para abrir lista.">
+          <strong>${unrecorded.length}</strong>
+          <span>Sem registro</span>
         </div>
       </div>
     `;
@@ -824,11 +852,12 @@ export function createCalendarV9({
                   const height = Math.max(7, (Number(l.duration || 60) / totalMinutes) * 100);
                   const statusCls = `cc-status-${l.status}`;
                   const isMakeup = l.origin === 'makeup' || l.origin === 'after_end';
+                  const isUnrecorded = l.status === 'scheduled' && l.date && l.date < today();
                   return `
-                    <button type="button" class="cc-card ${statusCls}" style="top:${top}%;height:${height}%;" data-action="calLesson" data-id="${l.id}">
-                      <strong>${isMakeup ? '↺ ' : ''}${safe(l.student_name)}</strong>
+                    <button type="button" class="cc-card ${statusCls} ${isUnrecorded ? 'is-unrecorded' : ''}" style="top:${top}%;height:${height}%;" data-action="calLesson" data-id="${l.id}">
+                      <strong>${isMakeup ? '↺ ' : ''}${safe(l.student_name)} ${l.has_report ? '📖' : ''}</strong>
                       <span>${safe(niceTime(l.time))} · Aula ${l.lesson_number}/${safe(l.total || '?')}</span>
-                      <small>${safe(textStatus(l.status))}</small>
+                      <small>${safe(textStatus(l.status))}${isUnrecorded ? ' · <span class="cc-unrecorded-badge">Falta registrar</span>' : ''}</small>
                     </button>
                   `;
                 }).join('')}
@@ -897,9 +926,12 @@ export function createCalendarV9({
 
                 ${displayPills.map((l) => {
                   const statusCls = `cc-status-${l.status}`;
+                  const isUnrecorded = l.status === 'scheduled' && l.date && l.date < today();
                   return `
-                    <span class="cc-pill ${statusCls}" data-action="calLesson" data-id="${l.id}" title="${safe(niceTime(l.time))} ${safe(l.student_name)}">
+                    <span class="cc-pill ${statusCls} ${isUnrecorded ? 'is-unrecorded' : ''}" data-action="calLesson" data-id="${l.id}" title="${safe(niceTime(l.time))} ${safe(l.student_name)}${l.has_report ? ' (Com Class Report)' : ''}${isUnrecorded ? ' (Falta registrar)' : ''}">
                       ${safe(niceTime(l.time))} ${safe(l.student_name)}
+                      ${l.has_report ? '<span class="cc-has-report-icon" title="Possui Class Report">📖</span>' : ''}
+                      ${isUnrecorded ? '<span class="cc-unrecorded-badge" title="Falta registrar aula">!</span>' : ''}
                     </span>
                   `;
                 }).join('')}
@@ -1084,6 +1116,8 @@ export function createCalendarV9({
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-makeup-bg);border-color:var(--cc-makeup-border);"></span> Reposição</span>
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-pause-bg);border-color:var(--cc-pause-border);"></span> Pausa do aluno</span>
         <span class="cc-legend-item"><span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border);"></span> Bloqueio/Recesso</span>
+        <span class="cc-legend-item"><span style="font-size:12px;">📖</span> Class Report</span>
+        <span class="cc-legend-item"><span class="cc-unrecorded-badge">!</span> Sem registro</span>
       </footer>
     `;
   }
@@ -1124,6 +1158,14 @@ export function createCalendarV9({
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="cc-legend-swatch" style="background:var(--cc-block-stripe);border-color:var(--cc-border);width:20px;height:20px;"></span>
               <div><strong>Bloqueio/Recesso</strong>: indisponibilidade da escola ou professor.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="font-size:16px;">📖</span>
+              <div><strong>Class Report</strong>: diário pedagógico registrado com conteúdo, lição e recados.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="cc-unrecorded-badge" style="font-size:12px;padding:2px 6px;">!</span>
+              <div><strong>Sem registro</strong>: aula passada que ainda não teve presença ou Class Report registrado.</div>
             </div>
           </div>
         </div>
@@ -1261,8 +1303,8 @@ export function createCalendarV9({
                 ${displayPills.map((l) => {
                   const statusCls = `cc-status-${l.status}`;
                   return `
-                    <span class="cc-pill ${statusCls}" data-action="calLesson" data-id="${l.id}" title="${safe(niceTime(l.time))} Aula #${l.number || ''}">
-                      ${safe(niceTime(l.time))} Aula #${l.number || ''}
+                    <span class="cc-pill ${statusCls}" data-action="calLesson" data-id="${l.id}" title="${safe(niceTime(l.time))} Aula #${l.number || ''}${l.has_report ? ' (Com Class Report)' : ''}">
+                      ${safe(niceTime(l.time))} Aula #${l.number || ''} ${l.has_report ? '📖' : ''}
                     </span>
                   `;
                 }).join('')}
@@ -1414,6 +1456,19 @@ export function createCalendarV9({
       if (v6.newStudentPauseModal) return v6.newStudentPauseModal(state.studentId, targetDate);
       return;
     }
+    if (name === 'calV9OpenUnrecorded') {
+      const teacher = selectedTeacher();
+      const unrecorded = getSnapshot().lessons.filter((l) =>
+        l.status === 'scheduled' && l.date && l.date < today() && (!teacher || l.teacher_id === teacher)
+      );
+      classReport.openUnrecordedModal(unrecorded, { onSaved: () => v6.renderCalendar() });
+      return;
+    }
+    if (name === 'calOpenClassReport' || name === 'calV9OpenReport') {
+      const lId = element.dataset.id;
+      classReport.openDrawer(lId, { onSaved: () => v6.renderCalendar() });
+      return;
+    }
 
     // Default to delegating to v6 action
     return v6.action(name, element, event);
@@ -1429,7 +1484,8 @@ export function createCalendarV9({
       clearStudentMode,
       getState: () => state,
       loadYearSummary,
-      studentProfileCalendarView
+      studentProfileCalendarView,
+      classReport
     };
   }
 
@@ -1444,6 +1500,7 @@ export function createCalendarV9({
     loadYearSummary,
     studentProfileCalendarView,
     getState: () => state,
-    isV9Enabled: () => localStorage.getItem('campanella:cal:v9') === 'true'
+    isV9Enabled: () => localStorage.getItem('campanella:cal:v9') === 'true',
+    classReport
   };
 }
