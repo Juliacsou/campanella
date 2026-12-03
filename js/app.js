@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.1';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.1';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.1';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.1';
-import {createCalendar} from './calendar-v6.js?v=8.9.1';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.1';
-import {parseCSV,isoDate} from './csv.js?v=8.9.1';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.1';
-import {startStudentPortal} from './student-portal.js?v=8.9.1';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.1';
+import {TEMPLATES} from './templates.js?v=8.9.2';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.2';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.2';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.2';
+import {createCalendar} from './calendar-v6.js?v=8.9.2';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.2';
+import {parseCSV,isoDate} from './csv.js?v=8.9.2';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.2';
+import {startStudentPortal} from './student-portal.js?v=8.9.2';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.2';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -765,6 +765,8 @@ async function switchSchool(id){
  closeModal();refreshVersion++;ui.schoolId=id;ui.role='admin';ui.schoolLicense=schoolLicense(id);
  localStorage.setItem('campanella:escola:'+ui.user.id,id);
  ui.page='dashboard';ui.search='';ui.expiry='all';ui.leadStatus='all';ui.contractStatus='all';ui.interviewStatus='all';
+ ui.studentId=null;
+ if(calendar?.clearStudentState)calendar.clearStudentState();
  for(const k of Object.keys(db))db[k]=[];
  await refresh();
 }
@@ -4362,7 +4364,7 @@ document.addEventListener('change',async e=>{
   }
   syncContractExtraFields(e.target.form);
  }
- if(e.target.id==='calBlocksPeriodSelect'||e.target.id==='calTeacherFilter'||e.target.form?.id==='calStudentSlotsForm'||e.target.form?.id==='calBulkSlotForm'||e.target.name==='cal_student_teacher'||['end_date','cal_manual_end','cal_slot','cal_start_date'].includes(e.target.name)||(['start_date','lessons_count'].includes(e.target.name)&&e.target.form?.querySelector('.cal-enrollment'))||(e.target.name==='teacher_id'&&['manualEnrollmentForm','renewForm','crmLeadFicheForm'].includes(e.target.form?.id))){try{await calendar.change(e.target);syncContractExtraFields(e.target.form);}catch(err){errors(err);}return;}
+ if(e.target.id==='calBlocksPeriodSelect'||e.target.id==='calTeacherFilter'||e.target.id==='calV9TeacherFilter'||e.target.form?.id==='calStudentSlotsForm'||e.target.form?.id==='calBulkSlotForm'||e.target.form?.id==='calStudentPauseForm'||e.target.name==='cal_student_teacher'||['end_date','cal_manual_end','cal_slot','cal_start_date'].includes(e.target.name)||(['start_date','lessons_count'].includes(e.target.name)&&e.target.form?.querySelector('.cal-enrollment'))||(e.target.name==='teacher_id'&&['manualEnrollmentForm','renewForm','crmLeadFicheForm'].includes(e.target.form?.id))){try{await calendar.change(e.target);syncContractExtraFields(e.target.form);}catch(err){errors(err);}return;}
  if(e.target.name==='docx_file'&&e.target.form?.id==='typeForm'){
   const file=e.target.files?.[0];if(!file){renderDocxReport(null);return;}
   const report=$('#docxValidation');if(report)report.textContent='Analisando campos e marcadores do DOCX…';

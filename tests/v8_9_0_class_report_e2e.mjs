@@ -621,6 +621,13 @@ try {
   }, student1Id);
   await new Promise((r) => setTimeout(r, 2000));
 
+  // D66: a seção Calendário do aluno entra recolhida por padrão; abrir antes de inspecionar abas
+  await page.evaluate(() => {
+    const det = document.querySelector('.cc-profile-tab-bar')?.closest('details');
+    if (det && !det.open) det.querySelector('summary')?.click();
+  });
+  await new Promise((r) => setTimeout(r, 300));
+
   // Verify segmented tabs exist: Mês, Ano, Class Report, Lição de casa, Lista
   const tabs = await page.evaluate(() => {
     return [...document.querySelectorAll('.cc-profile-tab-bar .cc-seg-btn')].map(b => b.innerText.trim());

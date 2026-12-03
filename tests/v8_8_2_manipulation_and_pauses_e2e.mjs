@@ -402,7 +402,16 @@ try {
     f.elements.reason.value = 'TESTE DEV Viagem em família';
   }, studentId);
 
-  // Submete o formulário
+  // Etapa 1 (D55): Submete para ver prévia do impacto (dry-run, sem gravar)
+  await page.evaluate(async () => {
+    const f = document.getElementById('calStudentPauseForm');
+    await window.campanellaTest.calendar.submit(f);
+  });
+  await new Promise((r) => setTimeout(r, 800));
+  const hasPausePreview = await page.evaluate(() => !!document.querySelector('#calPausePreviewBox .cal-pause-preview'));
+  assert.ok(hasPausePreview, 'D55: Prévia do impacto da pausa deve aparecer antes da confirmação');
+
+  // Etapa 2 (D55): Confirma a pausa após a prévia
   await page.evaluate(async () => {
     const f = document.getElementById('calStudentPauseForm');
     await window.campanellaTest.calendar.submit(f);
@@ -441,13 +450,19 @@ try {
   assert.ok(contractUpdated[0].end_date >= '2026-12-29', 'Término do contrato deve ter sido estendido');
   console.log(`✓ Término do contrato estendido para: ${contractUpdated[0].end_date}`);
 
-  // Verifica exibição no grid do calendário
+  // D62: Pausa não aparece na visão geral; aparece no Modo Aluno
+  const pauseHiddenGeneral = await page.evaluate(() => document.querySelectorAll('.cc-pause-pill, .cc-pause-banner').length === 0);
+  assert.ok(pauseHiddenGeneral, 'D62: Pausa não deve aparecer no calendário geral fora do modo aluno');
+  await page.evaluate(async (stId) => {
+    await window.calendarV9.setStudentMode(stId, { mode: 'month', date: '2026-12-08' });
+  }, studentId);
+  await new Promise((r) => setTimeout(r, 900));
   const pausePillExists = await page.evaluate(() => {
     const pill = document.querySelector('.cc-pause-pill');
     return !!pill && (pill.textContent.includes('TESTE DEV') || pill.title.includes('TESTE DEV'));
   });
-  assert.ok(pausePillExists, 'Pausa do aluno deve ser exibida como pill no calendário');
-  console.log('✓ Pílula de pausa exibida com sucesso na grade visual do calendário');
+  assert.ok(pausePillExists, 'Pausa do aluno deve ser exibida como pill no calendário (modo aluno)');
+  console.log('✓ Pílula de pausa exibida no modo aluno e oculta no geral (D62)');
 
   // Screenshot 2: Grid com Pausa do Aluno
   await page.screenshot({ path: `${ARTIFACT_DIR}/v882_grid_com_pausa_aluno.png` });
@@ -478,18 +493,18 @@ try {
   console.log('✓ Regra Seção G confirmada: aula continua em 29/12 após cancelamento da pausa');
 
   // ============================================================================
-  // TESTE 5: Ações Diretas na Aula (Reagendar, Cancelar, Excluir, Registrar)
+  // TESTE 5: Ações Diretas na Aula (D51: Cancelar/Excluir só futuras; D61: sem calRecord duplicado)
   // ============================================================================
   console.log('--- TESTE 5: Ações Diretas na Aula ---');
   const lesson1Id = (await sqlQuery(`SELECT id FROM public.calendar_lessons WHERE contract_id = '${contractId}' AND scheduled_date = '2026-12-01';`))[0].id;
+  const lesson3Id = (await sqlQuery(`SELECT id FROM public.calendar_lessons WHERE contract_id = '${contractId}' AND scheduled_date = '2026-12-15';`))[0].id;
 
-  // Clica na aula 1
+  // Abre modal de aula futura (15/12/2026): deve ter Reagendar, Pular, Cancelar e Excluir (e NÃO calRecord)
   await page.evaluate((lId) => {
     window.campanellaTest.calendar.lessonDetail(lId);
-  }, lesson1Id);
-  await page.waitForSelector('#modal [data-action="calRecord"]', { timeout: 5000 });
+  }, lesson3Id);
+  await page.waitForSelector('#modal [data-action="calReschedule"]', { timeout: 5000 });
 
-  // Verifica botões disponíveis no modal da aula
   const lessonActions = await page.evaluate(() => {
     return {
       hasRecord: !!document.querySelector('#modal [data-action="calRecord"]'),
@@ -499,18 +514,17 @@ try {
       hasDelete: !!document.querySelector('#modal [data-action="calDeleteLesson"]')
     };
   });
-  assert.ok(lessonActions.hasRecord, 'Deve ter Registrar aula');
+  assert.ok(!lessonActions.hasRecord, 'D61: Não deve exibir botão duplicado Registrar aula no modal');
   assert.ok(lessonActions.hasReschedule, 'Deve ter Reagendar');
-  assert.ok(lessonActions.hasCancel, 'Deve ter Cancelar aula');
-  assert.ok(lessonActions.hasDelete, 'Deve ter Excluir aula');
-  console.log('✓ Modal de detalhes da aula possui todos os botões de ação direta:', lessonActions);
+  assert.ok(lessonActions.hasCancel, 'D51: Aula futura deve ter Cancelar aula');
+  assert.ok(lessonActions.hasDelete, 'D51: Aula futura deve ter Excluir aula');
+  console.log('✓ Modal de detalhes da aula futura validado conforme D51/D61:', lessonActions);
 
   // Screenshot 3: Ações da Aula
   await page.screenshot({ path: `${ARTIFACT_DIR}/v882_acoes_da_aula_modal.png` });
   console.log('✓ Screenshot 3 salvo: v882_acoes_da_aula_modal.png');
 
-  // Testa registro de presença (Presença e falta com 3 opções)
-  // Define a data da aula 1 para a data de hoje para permitir registrar presença (regra: não dar presença em aula futura)
+  // Testa registro de presença (Presença e falta com 3 opções via calendar_record_lesson)
   await sqlQuery(`UPDATE public.calendar_lessons SET scheduled_date = (now() AT TIME ZONE 'America/Sao_Paulo')::date WHERE id = '${lesson1Id}';`);
 
   await page.evaluate((lId) => {
@@ -535,17 +549,16 @@ try {
   assert.strictEqual(l1Status, 'completed', 'Aula 1 deve estar marcada como completed');
   console.log('✓ Aula 1 registrada como realizada');
 
-  // Testa cancelar aula na aula 3 (15/12/2026)
-  const lesson3Id = (await sqlQuery(`SELECT id FROM public.calendar_lessons WHERE contract_id = '${contractId}' AND scheduled_date = '2026-12-15';`))[0].id;
+  // D51: Cancelar aula de pacote (15/12/2026) NÃO perde a aula — empurra para o final do pacote (05/01/2027)
   await page.evaluate(async (lId) => {
     window.campanellaConfirm = async () => true;
     await window.campanellaTest.calendar.action('calCancelLesson', { dataset: { id: lId } });
   }, lesson3Id);
   await new Promise((r) => setTimeout(r, 1000));
   const l3Status = (await sqlQuery(`SELECT status, scheduled_date FROM public.calendar_lessons WHERE id = '${lesson3Id}';`))[0];
-  assert.strictEqual(l3Status.status, 'cancelled', 'Aula 3 deve estar cancelada');
-  assert.strictEqual(l3Status.scheduled_date, null, 'Data agendada deve ser limpa');
-  console.log('✓ Aula 3 cancelada diretamente no calendário');
+  assert.strictEqual(l3Status.status, 'scheduled', 'D51: Cancelar aula de pacote deve preservar saldo empurrando para o fim');
+  assert.ok(l3Status.scheduled_date > '2026-12-29', `D51: Aula 3 deve ter sido empurrada após 29/12, ficou em ${l3Status.scheduled_date}`);
+  console.log(`✓ Aula 3 cancelada no pacote e realocada no final (${l3Status.scheduled_date}) conforme D51`);
 
   // ============================================================================
   // TESTE 6: Responsividade Mobile (360px)

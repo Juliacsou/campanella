@@ -66,7 +66,7 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
     const initialInternalNote = draft.internal_note != null ? draft.internal_note : (report?.internal_note || '');
     const initialLinks = Array.isArray(draft.links) ? draft.links : (Array.isArray(report?.links) ? report.links : []);
     const initialVisible = draft.visible_to_student != null ? draft.visible_to_student : (report?.visible_to_student ?? true);
-    const initialPresence = draft.presence || (isScheduled ? 'completed' : lesson.status);
+    const initialPresence = draft.presence || (isScheduled ? '' : lesson.status);
 
     // Remover drawer anterior se existente
     closeDrawer();
@@ -238,6 +238,9 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
             </div>
           ` : ''}
 
+          <!-- Banner de erro / retry (D60) -->
+          <div id="ccReportErrorBanner" class="cc-report-error-banner" role="alert" style="display:none;margin:12px 0;padding:12px;border-radius:8px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-size:13px;"></div>
+
           <!-- Rodapé de Ações -->
           <footer class="cc-report-footer">
             <button type="button" class="btn ghost" data-action="ccCloseReportDrawer">Fechar</button>
@@ -283,7 +286,8 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
       const student_note = form.elements?.student_note?.value || '';
       const internal_note = form.elements?.internal_note?.value || '';
       const visible_to_student = !!form.elements?.visible_to_student?.checked;
-      const presence = form.elements?.presence_status?.value || 'completed';
+      const checkedRadio = form.querySelector('input[name="presence_status"]:checked');
+      const presence = checkedRadio ? checkedRadio.value : (lesson.status === 'scheduled' ? '' : lesson.status);
 
       const links = [];
       const linkRows = wrapEl.querySelectorAll('.cc-link-row');
@@ -415,20 +419,62 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
         e.preventDefault();
         openHistoryModal(btn.dataset.id, lessonId, callbacks);
       }
+      if (action === 'ccRetryReportUpsert') {
+        e.preventDefault();
+        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      }
     });
+
+    const showDrawerError = (message, allowRetry = false) => {
+      const banner = form.querySelector('#ccReportErrorBanner');
+      if (!banner) return;
+      banner.style.display = 'block';
+      banner.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div><strong>Atenção:</strong> ${safe(message)}</div>
+          ${allowRetry ? `<div><button type="button" class="btn mini primary" data-action="ccRetryReportUpsert">Tentar salvar Class Report novamente</button></div>` : ''}
+        </div>
+      `;
+    };
+
+    const clearDrawerError = () => {
+      const banner = form.querySelector('#ccReportErrorBanner');
+      if (banner) {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+      }
+    };
+
+    const markPresenceConfirmedUI = (statusVal) => {
+      const sec = form.querySelector('.cc-report-presence-section');
+      if (!sec) return;
+      sec.innerHTML = `
+        <label class="cc-report-label"><span>Situação da aula / Presença</span></label>
+        <div class="cc-presence-readonly">
+          <span class="cc-presence-dot ${statusVal === 'completed' ? 'dot-completed' : 'dot-absent'}"></span>
+          <strong>${statusVal === 'completed' ? 'Aula Realizada (Presente)' : 'Falta cobrada registrada'}</strong>
+          <span class="muted small" style="margin-left:auto;">Presença confirmada</span>
+        </div>
+      `;
+    };
 
     // Submissão do formulário
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      clearDrawerError();
       const submitBtn = form.querySelector('#ccSubmitReportBtn');
       if (submitBtn) submitBtn.disabled = true;
 
+      let attendanceJustRecorded = false;
       try {
         const isScheduled = lesson.status === 'scheduled';
-        const chosenPresence = isScheduled ? form.elements?.presence_status?.value : null;
+        const checkedRadio = form.querySelector('input[name="presence_status"]:checked');
+        const chosenPresence = isScheduled ? (checkedRadio ? checkedRadio.value : '') : null;
 
         if (isScheduled && !chosenPresence) {
-          throw new Error('Selecione a situação da aula (presença ou falta).');
+          showDrawerError('Selecione a situação da aula (presença ou falta) antes de salvar.');
+          if (submitBtn) submitBtn.disabled = false;
+          return;
         }
 
         const content = form.elements?.content?.value?.trim() || null;
@@ -455,7 +501,22 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
           throw new Error('Permitido no máximo 5 links.');
         }
 
-        // 1. Gravar presença primeiro se aula 'scheduled'
+        // D60: Se escolheu "Falta com reposição" (needs_reschedule) e há texto digitado no report, confirmar descarte antes de gravar
+        if (isScheduled && chosenPresence === 'needs_reschedule') {
+          const hasTypedReport = !!(content || homework || studentNote || internalNote || links.length > 0);
+          if (hasTypedReport) {
+            const warnMsg = 'Você preencheu informações no Class Report, mas escolheu "Falta com reposição". A aula será enviada para reagendamento e o texto digitado no Class Report NÃO será salvo. Deseja continuar e descartar o texto?';
+            const confirmed = typeof window.campanellaConfirm === 'function'
+              ? await window.campanellaConfirm(warnMsg, 'Descartar texto do Class Report?', 'Confirmar e enviar para reagendamento')
+              : window.confirm(warnMsg);
+            if (!confirmed) {
+              if (submitBtn) submitBtn.disabled = false;
+              return;
+            }
+          }
+        }
+
+        // 1. Gravar presença primeiro se aula ainda estiver 'scheduled'
         if (isScheduled) {
           const noteForAttendance = internalNote ? internalNote.slice(0, 300) : null;
           const { error: recErr } = await sb.rpc('calendar_record_lesson', {
@@ -465,6 +526,13 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
           });
 
           if (recErr) throw recErr;
+
+          // Atualiza estado local imediatamente para evitar nova chamada a calendar_record_lesson em caso de retry do report
+          lesson.status = chosenPresence;
+          attendanceJustRecorded = true;
+          if (chosenPresence !== 'needs_reschedule') {
+            markPresenceConfirmedUI(chosenPresence);
+          }
 
           // Se a aula foi enviada para reposição ('needs_reschedule'), não há Class Report
           if (chosenPresence === 'needs_reschedule') {
@@ -500,7 +568,11 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
         }
       } catch (err) {
         console.error('Erro ao salvar Class Report:', err);
-        alert(err.message || 'Erro ao salvar Class Report.');
+        const alreadyRecorded = lesson.status !== 'scheduled';
+        const prefix = (attendanceJustRecorded || alreadyRecorded)
+          ? 'A presença já foi registrada, mas houve erro ao salvar o Class Report: '
+          : '';
+        showDrawerError(prefix + (err.message || 'Erro ao salvar Class Report.'), alreadyRecorded);
         if (submitBtn) submitBtn.disabled = false;
       }
     });
@@ -612,7 +684,7 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
                 <td><b>${safe(l.student_name)}</b></td>
                 <td>Aula #${l.lesson_number}</td>
                 <td style="text-align:right;">
-                  <button type="button" class="btn mini primary" data-action="calOpenClassReport" data-id="${l.id}">Registrar</button>
+                  <button type="button" class="btn mini primary" data-action="calOpenClassReport" data-id="${l.id}">Registrar Class Report</button>
                 </td>
               </tr>
             `).join('')}
@@ -640,9 +712,10 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
       items = items.filter((x) => x.status === 'scheduled' && x.date && x.date < today());
     }
     if (period === 'last_30') {
-      const d30 = new Date();
-      d30.setDate(d30.getDate() - 30);
-      const iso30 = d30.toISOString().slice(0, 10);
+      // D64: Cálculo do corte em America/Sao_Paulo (sem toISOString)
+      const base = new Date(today() + 'T12:00:00');
+      base.setDate(base.getDate() - 30);
+      const iso30 = [base.getFullYear(), String(base.getMonth() + 1).padStart(2, '0'), String(base.getDate()).padStart(2, '0')].join('-');
       items = items.filter((x) => x.date && x.date >= iso30);
     }
 

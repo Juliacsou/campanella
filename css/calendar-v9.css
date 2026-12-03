@@ -1703,3 +1703,97 @@ input:checked + .cc-toggle-slider:before {
   }
 }
 
+/* ==========================================================================
+   v8.9.2 — Correções D54 (Week Overflow & Time Align), D58 (Multi-dia & Drag)
+   ========================================================================== */
+.cc-week-time-col .cc-time-label:first-child {
+  transform: translateY(2px);
+}
+.cc-overflow-badge {
+  position: absolute;
+  right: 4px;
+  z-index: 6;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--cc-primary, #4f46e5);
+  background: var(--cc-primary, #4f46e5);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+.cc-overflow-badge:hover {
+  filter: brightness(1.08);
+}
+
+.cc-card.is-draggable,
+.cc-pill.is-draggable {
+  cursor: grab;
+}
+.cc-card.is-dragging,
+.cc-pill.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+.cc-week-col.is-drop-target,
+.cc-free-slot.is-drop-target,
+.cc-month-cell.is-drop-target {
+  outline: 2px dashed var(--cc-primary, #4f46e5);
+  outline-offset: -2px;
+  background: rgba(79, 70, 229, 0.07);
+}
+
+.cc-multiselect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cc-primary, #4f46e5);
+  background: rgba(79, 70, 229, 0.06);
+}
+.cc-multiselect-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cc-multiselect-weekdays,
+.cc-multiselect-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cc-month-cell.is-multi-selected {
+  background: rgba(79, 70, 229, 0.12);
+  box-shadow: inset 0 0 0 2px var(--cc-primary, #4f46e5);
+}
+
+html[data-theme="dark"] .cc-multiselect-bar,
+body.theme-dark .cc-multiselect-bar {
+  background: rgba(129, 140, 248, 0.14);
+  border-color: rgba(129, 140, 248, 0.55);
+}
+html[data-theme="dark"] .cc-month-cell.is-multi-selected,
+body.theme-dark .cc-month-cell.is-multi-selected {
+  background: rgba(129, 140, 248, 0.22);
+  box-shadow: inset 0 0 0 2px #818cf8;
+}
+html[data-theme="dark"] .cc-report-error-banner,
+body.theme-dark .cc-report-error-banner,
+html[data-theme="dark"] .cc-year-error-banner,
+body.theme-dark .cc-year-error-banner {
+  background: rgba(153, 27, 27, 0.25) !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  color: #fecaca !important;
+}
+html[data-theme="dark"] .cc-drawer-pending-item,
+body.theme-dark .cc-drawer-pending-item {
+  background: rgba(15, 23, 42, 0.55) !important;
+}
+
+
