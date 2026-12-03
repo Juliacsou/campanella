@@ -5,22 +5,36 @@ import assert from 'assert/strict';
 import puppeteer from '/tmp/node_modules/puppeteer-core/lib/puppeteer/puppeteer-core.js';
 
 const ROOT_DIR = process.cwd();
-const ARTIFACT_DIR = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/3eb3e4ca-ff31-4806-b0d8-0b278dd64ba7';
-const PORT = 8013;
+const ARTIFACT_DIR = process.env.TEST_ARTIFACT_DIR || '/tmp/campanella-test-artifacts';
+const PORT = Number(process.env.TEST_PORT || 8013);
 
-let SUPABASE_ACCESS_TOKEN = process.env.SUPABASE_ACCESS_TOKEN;
-if (!SUPABASE_ACCESS_TOKEN) {
-  try {
-    const envContent = fs.readFileSync('/home/antigravity/.env', 'utf8');
-    const m = envContent.match(/SUPABASE_ACCESS_TOKEN=([^\s\r\n]+)/);
-    if (m) SUPABASE_ACCESS_TOKEN = m[1];
-  } catch (_) {}
+const SUPABASE_ACCESS_TOKEN = process.env.TEST_SUPABASE_ACCESS_TOKEN || '';
+const SUPABASE_PROJECT_REF = process.env.TEST_SUPABASE_PROJECT_REF || '';
+const SCHOOL_ID = process.env.TEST_SCHOOL_ID || '';
+const ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL || '';
+const TEACHER_EMAIL = process.env.TEST_TEACHER_EMAIL || '';
+
+if (
+  process.env.TEST_ALLOW_DB_WRITE !== '1' ||
+  !SUPABASE_ACCESS_TOKEN ||
+  !SUPABASE_PROJECT_REF ||
+  !SCHOOL_ID ||
+  !ADMIN_EMAIL ||
+  !TEACHER_EMAIL
+) {
+  console.error(
+    'Abortado (D78): esta suíte grava dados de teste e exige ambiente isolado configurado via variáveis de ambiente:\n' +
+    '  TEST_ALLOW_DB_WRITE=1\n' +
+    '  TEST_SUPABASE_PROJECT_REF=<ref-do-projeto-de-teste>\n' +
+    '  TEST_SUPABASE_ACCESS_TOKEN=<token-do-projeto-de-teste>\n' +
+    '  TEST_SCHOOL_ID=<uuid-da-escola-de-teste-isolada>\n' +
+    '  TEST_ADMIN_EMAIL=<email-sintetico-admin-teste>\n' +
+    '  TEST_TEACHER_EMAIL=<email-sintetico-professor-teste>\n' +
+    'Nunca aponte esta suíte para produção ou contas reais.'
+  );
+  process.exit(1);
 }
-const SUPABASE_PROJECT_REF = process.env.SUPABASE_PROJECT_REF || 'tyxmskdgbnrcaacwwkhi';
 const SUPA_URL = `https://${SUPABASE_PROJECT_REF}.supabase.co`;
-const SCHOOL_ID = '50b73af8-ec2a-4623-a516-e3ecd0d7da2c';
-const ADMIN_EMAIL = 'julia.correa.souza@gmail.com';
-const TEACHER_EMAIL = 'anacarolinecampanella@gmail.com';
 
 async function sqlQuery(query) {
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -219,16 +233,16 @@ try {
   const adminSess = await getSessionForEmail(ADMIN_EMAIL, keys.service, keys.anon);
   const teacherSess = await getSessionForEmail(TEACHER_EMAIL, keys.service, keys.anon);
 
-  // Locate Ana Caroline's teacher_id in SCHOOL_ID (for teacher isolation & teacher tests)
-  const anaRow = await sqlQuery(`
+  // Locate synthetic test teacher_id in SCHOOL_ID (for teacher isolation & teacher tests)
+  const teacherRow = await sqlQuery(`
     SELECT tu.teacher_id, t.name
     FROM public.calendar_teacher_users tu
     JOIN public.teachers t ON t.id = tu.teacher_id
     WHERE tu.school_id = '${SCHOOL_ID}' AND tu.user_id = '${teacherSess.user.id}'
     LIMIT 1;
   `);
-  const teacherAnaId = anaRow[0]?.teacher_id;
-  assert.ok(teacherAnaId, 'Expected active teacher mapping for teacher test account');
+  const teacherAccountId = teacherRow[0]?.teacher_id;
+  assert.ok(teacherAccountId, 'Expected active teacher mapping for teacher test account');
 
   // Create TESTE DEV teachers, students, contracts, slots, lessons
   const today = todaySP();
@@ -401,12 +415,12 @@ try {
     INSERT INTO public.school_members(school_id, user_id, role) VALUES ('${expSchoolId}', '${adminSess.user.id}', 'admin');
   `);
 
-  // Teacher Ana (same school, NOT teacher of s1's lessons) calling student_reports_list on s1:
+  // Synthetic test teacher (same school, NOT teacher of s1's lessons) calling student_reports_list on s1:
   const d50OtherTeacher = await rpcCall('student_reports_list', { p_school: SCHOOL_ID, p_student: env.s1_id }, teacherSess.access_token, keys.anon);
   assert.ok(d50OtherTeacher.ok && Array.isArray(d50OtherTeacher.data) && d50OtherTeacher.data.length === 0,
     `D50 other teacher must receive [] for another teacher's student, got: ${JSON.stringify(d50OtherTeacher.data)}`);
 
-  // Teacher Ana calling student_reports_list on ANOTHER school (expSchoolId, where Ana has no access, plus expired license):
+  // Synthetic test teacher calling student_reports_list on ANOTHER school (expSchoolId, where teacher has no access, plus expired license):
   const d50OtherSchool = await rpcCall('student_reports_list', { p_school: expSchoolId, p_student: env.s1_id }, teacherSess.access_token, keys.anon);
   assert.ok(!d50OtherSchool.ok, `D50 other school MUST fail, got ${d50OtherSchool.status}`);
 
@@ -596,17 +610,16 @@ try {
     if (btn) btn.click();
   });
   await new Promise((r) => setTimeout(r, 800));
-  const d49Ui = await page.evaluate((anaId, t1Id) => {
-    const hasAna = window.campanellaTest.calendar.hasAccess(anaId);
+  const d49Ui = await page.evaluate((teacherId, t1Id) => {
+    const hasTeacherAccess = window.campanellaTest.calendar.hasAccess(teacherId);
     const hasT1 = window.campanellaTest.calendar.hasAccess(t1Id);
-    const html = document.body.innerText;
     const menus = [...document.querySelectorAll('.contract-actions-popover')].map((m) => m.textContent);
     const hasRevoke = menus.some((t) => t.includes('Revogar acesso à agenda'));
     const hasInvite = menus.some((t) => t.includes('Convidar para agenda'));
-    return { hasAna, hasT1, hasRevoke, hasInvite };
-  }, teacherAnaId, env.t1_id);
-  recordResult('D49-UI', d49Ui.hasAna === true && d49Ui.hasT1 === false && d49Ui.hasRevoke && d49Ui.hasInvite,
-    `hasAccess(Ana)=${d49Ui.hasAna}, hasAccess(TESTE DEV)=${d49Ui.hasT1}, menuRevogar=${d49Ui.hasRevoke}, menuConvidar=${d49Ui.hasInvite}`);
+    return { hasTeacherAccess, hasT1, hasRevoke, hasInvite };
+  }, teacherAccountId, env.t1_id);
+  recordResult('D49-UI', d49Ui.hasTeacherAccess === true && d49Ui.hasT1 === false && d49Ui.hasRevoke && d49Ui.hasInvite,
+    `hasAccess(testTeacher)=${d49Ui.hasTeacherAccess}, hasAccess(TESTE DEV)=${d49Ui.hasT1}, menuRevogar=${d49Ui.hasRevoke}, menuConvidar=${d49Ui.hasInvite}`);
 
   // --- D56 (Classic active, key absent -> click "Ver calendário" -> key MUST stay null!) ---
   await page.evaluate(async () => {

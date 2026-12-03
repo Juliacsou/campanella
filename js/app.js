@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.2';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.2';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.2';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.2';
-import {createCalendar} from './calendar-v6.js?v=8.9.2';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.2';
-import {parseCSV,isoDate} from './csv.js?v=8.9.2';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.2';
-import {startStudentPortal} from './student-portal.js?v=8.9.2';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.2';
+import {TEMPLATES} from './templates.js?v=8.9.3';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.3';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.3';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.3';
+import {createCalendar} from './calendar-v6.js?v=8.9.3';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.3';
+import {parseCSV,isoDate} from './csv.js?v=8.9.3';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.3';
+import {startStudentPortal} from './student-portal.js?v=8.9.3';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.3';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
