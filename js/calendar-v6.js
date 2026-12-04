@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.3';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.3';
-import {createClassReport} from './class-report.js?v=8.9.3';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.3';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.4';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.4';
+import {createClassReport} from './class-report.js?v=8.9.4';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.4';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -1356,15 +1356,15 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(name==='calCancelLesson'){
    if(typeof finishBusy==='function')finishBusy();
    const l=data().lessons.find(x=>x.id===id)||lessonById(id);
-   const msg=`Deseja cancelar a aula ${l?`#${l.lesson_number} de ${l.student_name}`:''}?\n\nEm pacotes fechados, a aula não é perdida: ela será empurrada para o final do pacote (ou deixada a reagendar). Em recorrência, a aula é cancelada.`;
+   const msg=`Deseja cancelar a aula ${l?`#${l.lesson_number} de ${l.student_name}`:''}?\n\nEm pacotes fechados, a aula não é perdida: se houver vaga dentro da vigência atual do contrato, ela será realocada; caso contrário, ficará pendente para reagendamento (sem alterar a data de término do contrato). Em recorrência, a aula é cancelada.`;
    if(!await window.campanellaConfirm(msg,'Cancelar aula','Confirmar cancelamento'))return;
    if(typeof startBusy==='function')startBusy();
    const res=await call('calendar_cancel_lesson',{p_lesson:id,p_reason:'Cancelada pelo professor'});
    closeModal();
    if(res?.action==='pushed_to_end'){
-    toast(`Aula cancelada nesta data e realocada no final do pacote (${res.new_date?dateBR(res.new_date):'fim do cronograma'}).`);
+    toast(`Aula cancelada nesta data e realocada dentro da vigência do pacote (${res.new_date?dateBR(res.new_date):'próxima vaga'}).`);
    }else if(res?.action==='needs_reschedule'){
-    toast('Aula cancelada nesta data e mantida pendente para reagendamento (saldo do pacote preservado).');
+    toast('Aula cancelada nesta data e mantida pendente para reagendamento dentro da vigência (saldo do pacote preservado).');
    }else{
     toast('Aula cancelada com sucesso.');
    }

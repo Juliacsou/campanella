@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.3';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.3';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.3';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.3';
-import {createCalendar} from './calendar-v6.js?v=8.9.3';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.3';
-import {parseCSV,isoDate} from './csv.js?v=8.9.3';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.3';
-import {startStudentPortal} from './student-portal.js?v=8.9.3';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.3';
+import {TEMPLATES} from './templates.js?v=8.9.4';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.4';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.4';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.4';
+import {createCalendar} from './calendar-v6.js?v=8.9.4';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.4';
+import {parseCSV,isoDate} from './csv.js?v=8.9.4';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.4';
+import {startStudentPortal} from './student-portal.js?v=8.9.4';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.4';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -5010,20 +5010,28 @@ document.addEventListener('submit',async event=>{
     student_snapshot:studentSnapshot,
     created_by:ui.user.id
   };
+  const effectiveStartDate=contractPayload.terms?.start_date||startDate||null;
+  const findRecentContract=async()=>{
+   const twoMinAgo=new Date(Date.now()-120000).toISOString();
+   let q=sb.from('contracts').select('*').eq('school_id',ui.schoolId).eq('student_id',student.id).gte('created_at',twoMinAgo).order('created_at',{ascending:false}).limit(1);
+   if(isOngoing)q=q.eq('enrollment_origin','ongoing');
+   if(effectiveStartDate)q=q.filter('terms->>start_date','eq',effectiveStartDate);
+   const {data,error}=await q;
+   if(error)throw error;
+   return data&&data.length>0?data[0]:null;
+  };
   let enrollment=null;
   if(isOngoing){
-   const twoMinAgo=new Date(Date.now()-120000).toISOString();
-   const {data:existingContracts}=await sb.from('contracts').select('*').eq('school_id',ui.schoolId).eq('student_id',student.id).eq('start_date',contractPayload.start_date).gte('created_at',twoMinAgo).order('created_at',{ascending:false}).limit(1);
-   if(existingContracts&&existingContracts.length>0)enrollment=existingContracts[0];
+   enrollment=await findRecentContract();
   }
   if(!enrollment){
    try{
     enrollment=await save('contracts',contractPayload);
    }catch(err){
     if(isOngoing||/fetch|network|timeout/i.test(err?.message||'')){
-     const twoMinAgo=new Date(Date.now()-120000).toISOString();
-     const {data:checkCreated}=await sb.from('contracts').select('*').eq('school_id',ui.schoolId).eq('student_id',student.id).eq('start_date',contractPayload.start_date).gte('created_at',twoMinAgo).order('created_at',{ascending:false}).limit(1);
-     if(checkCreated&&checkCreated.length>0)enrollment=checkCreated[0];else throw err;
+     let checkCreated=null;
+     try{checkCreated=await findRecentContract();}catch(_){throw err;}
+     if(checkCreated)enrollment=checkCreated;else throw err;
     }else{
      throw err;
     }
@@ -5036,9 +5044,20 @@ document.addEventListener('submit',async event=>{
   closeModal();
   ui.search='';ui.enrollmentTab='current';ui.contractTab='current';ui.contractStatus='all';ui.expiry='all';
   if(isOngoing){
-   await refresh();
    toast('Matrícula em andamento cadastrada com sucesso! Aulas futuras agendadas.');
-   await studentDetail(student.id);
+   try{
+    await refresh();
+   }catch(refreshErr){
+    console.error('Erro ao atualizar dados após matrícula em andamento:',refreshErr);
+    toast('Matrícula salva, mas não foi possível atualizar a tela agora. Recarregue a página.',true);
+    return;
+   }
+   try{
+    await studentDetail(student.id);
+   }catch(detailErr){
+    console.error('Erro ao abrir perfil após matrícula em andamento:',detailErr);
+    toast('Matrícula salva, mas não foi possível abrir o perfil do aluno agora.',true);
+   }
    return;
   }
   if(isPreexisting){
