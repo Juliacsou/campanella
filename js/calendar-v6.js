@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.6';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.6';
-import {createClassReport} from './class-report.js?v=8.9.6';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.6';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.7';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.7';
+import {createClassReport} from './class-report.js?v=8.9.7';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.7';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -230,13 +230,32 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   return `<div class="cal-day ${fullDay?'is-blocked':''}"><h3>${safe(parse(selected).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))}</h3>${blocks.length?blocks.map(x=>`<div class="cal-block-alert ${state.highlightedBlockId===x.id?'is-highlighted':''}" data-block-id="${safeAttr(x.id)}" data-action="calBlockDetail" data-id="${safeAttr(x.id)}" style="cursor:pointer">${navIcon('lock')} ${safe(x.reason)}${x.start_time?' · '+safe(niceTime(x.start_time))+'–'+safe(niceTime(x.end_time)):''}</div>`).join(''):''}${combined.length?combined.map(x=>x.kind==='interview'?interviewDayCard(x.item):dayCard(x.item)).join(''):'<p class="muted">Nenhuma aula agendada para este dia.</p>'}
   ${oneOffs.length?`<div class="cal-oneoff-list"><h4>Horários avulsos disponíveis</h4>${oneOffs.map(s=>`<button type="button" class="cal-oneoff-chip" data-action="calSlotDetails" data-id="${safeAttr(s.id)}">${safe(niceTime(s.time))} · ${Number(s.duration)} min · ${safe(teacherName(s.teacher_id))}</button>`).join('')}</div>`:''}</div>`;
  }
+ const CLASSIC_WEEK_HOUR_PX=60;
+ const CLASSIC_NAME_CONNECTORS=new Set(['da','de','do','das','dos','e']);
+ function formatClassicStudentName(fullName,compactCols=false){
+  const raw=String(fullName||'').trim();
+  if(!raw)return 'Aluno';
+  if(raw.includes('&')){
+   return raw.split('&').map(part=>formatClassicStudentName(part.trim(),true)).filter(Boolean).join(' & ');
+  }
+  const parts=raw.split(/\s+/).filter(Boolean);
+  if(parts.length<=1)return parts[0];
+  const isCompound=!compactCols&&parts.length>=3&&parts[0].length<=5&&!CLASSIC_NAME_CONNECTORS.has(parts[1].toLowerCase());
+  if(isCompound){
+   const surname=parts.slice(2).find(p=>!CLASSIC_NAME_CONNECTORS.has(p.toLowerCase()))||parts[2];
+   return `${parts[0]} ${parts[1]} ${surname[0].toUpperCase()}.`;
+  }
+  const surname=parts.slice(1).find(p=>!CLASSIC_NAME_CONNECTORS.has(p.toLowerCase()))||parts[parts.length-1];
+  return `${parts[0]} ${surname[0].toUpperCase()}.`;
+ }
  function layoutClassicWeekEvents(rawEvents){
   const items=rawEvents.map(ev=>{
    const startMin=asMinutes(ev.item.time);
    const dur=Math.max(15,Number(ev.item.duration||(ev.kind==='interview'?30:60)));
-   return {...ev,startMin,endMin:startMin==null?null:startMin+dur};
+   return {...ev,startMin,durMin:dur,endMin:startMin==null?null:startMin+dur};
   }).filter(ev=>ev.startMin!=null).sort((a,b)=>a.startMin-b.startMin||(b.endMin-b.startMin)-(a.endMin-a.startMin));
-  const out=[];
+  const visible=[];
+  const overflows=[];
   let cluster=[],clusterEnd=-1;
   const flush=()=>{
    if(!cluster.length)return;
@@ -248,7 +267,32 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
     ev.col=col;
    }
    const totalCols=Math.max(1,colEnds.length);
-   for(const ev of cluster){ev.totalCols=totalCols;out.push(ev);}
+   const hasOverflow=totalCols>=3;
+   const displayCols=Math.min(2,totalCols);
+   const hidden=[];
+   for(const ev of cluster){
+    ev.totalCols=totalCols;
+    ev.displayCols=displayCols;
+    ev.hasOverflow=hasOverflow;
+    if(ev.col<2)visible.push(ev);
+    else hidden.push(ev);
+   }
+   if(hidden.length){
+    hidden.sort((a,b)=>a.startMin-b.startMin||(b.endMin-b.startMin)-(a.endMin-a.startMin));
+    let cur=null;
+    for(const h of hidden){
+     if(!cur){
+      cur={startMin:h.startMin,endMin:h.endMin,items:[h]};
+     }else if(h.startMin<cur.endMin){
+      cur.endMin=Math.max(cur.endMin,h.endMin);
+      cur.items.push(h);
+     }else{
+      overflows.push(cur);
+      cur={startMin:h.startMin,endMin:h.endMin,items:[h]};
+     }
+    }
+    if(cur)overflows.push(cur);
+   }
    cluster=[];clusterEnd=-1;
   };
   for(const ev of items){
@@ -257,7 +301,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    else{flush();cluster=[ev];clusterEnd=ev.endMin;}
   }
   flush();
-  return out;
+  return {visible,overflows};
  }
  function weekView(){
   const dates=Array.from({length:7},(_,i)=>shift(startOfWeek(state.selected),i));
@@ -272,7 +316,8 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   min=Math.max(6*60,Math.floor(min/60)*60);max=Math.min(23*60,Math.ceil(max/60)*60);if(max-min<8*60)max=min+8*60;
   const hours=Array.from({length:Math.max(1,Math.round((max-min)/60))},(_,i)=>min+i*60);
   const total=max-min;
-  return `<div class="cal-week-grid" style="--cal-hours:${hours.length};--cal-minutes:${min};--cal-total:${total}"><div class="cal-week-grid-head"><div class="cal-week-time-spacer"></div>${dates.map(d=>`<button type="button" class="cal-week-head-day ${d===today()?'is-today':''}" data-action="calOpenDay" data-date="${d}"><b>${shortDays[parse(d).getDay()]}</b><span>${dateBR(d)}</span></button>`).join('')}</div><div class="cal-week-grid-body"><div class="cal-week-time-col">${hours.map(h=>`<div class="cal-week-time-label">${String(Math.floor(h/60)).padStart(2,'0')}:00</div>`).join('')}</div>${dates.map(d=>{const lessons=sessionsFor(d,teacher);const interviews=interviewsFor(d,teacher);const blocks=blocksFor(d,teacher);const full=blocks.filter(isFullDayBlock);const partial=blocks.filter(b=>!isFullDayBlock(b));const fullHl=full.find(b=>b.id===state.highlightedBlockId);const datedSlots=slotPool.filter(s=>s.slot_date===d&&!lessons.some(l=>l.teacher_id===s.teacher_id&&asMinutes(l.time)<asMinutes(s.time)+Number(s.duration||60)&&asMinutes(s.time)<asMinutes(l.time)+Number(l.duration||60)));const laidOut=layoutClassicWeekEvents([...lessons.map(l=>({kind:'lesson',item:l})),...interviews.map(iv=>({kind:'interview',item:iv}))]);return `<div class="cal-week-day-col ${full.length?'blocked-full':''}">${full.length?`<div class="cal-week-all-day ${fullHl?'is-highlighted':''}" data-block-id="${safeAttr((fullHl||full[0]).id)}" data-action="calBlockDetail" data-id="${safeAttr((fullHl||full[0]).id)}" style="cursor:pointer">${full.map(b=>safe(b.reason)).join(' · ')}</div>`:'<div class="cal-week-all-day empty">Disponível</div>'}<div class="cal-week-body-inner cal-readonly" aria-label="Aulas de ${dateBR(d)}">${hours.map(()=>`<div class="cal-week-hour-line"></div>`).join('')}${datedSlots.map(s=>{const start=asMinutes(s.time);const top=((start-min)/total)*100;const height=Math.max(4,(Number(s.duration||60)/total)*100);return `<button type="button" class="cal-week-oneoff" style="top:${top}%;height:${height}%" data-action="calSlotDetails" data-id="${safeAttr(s.id)}"><strong>${safe(niceTime(s.time))} · Avulso</strong><span>${safe(teacherName(s.teacher_id))}</span></button>`;}).join('')}${partial.map(b=>{const start=asMinutes(b.start_time),end=asMinutes(b.end_time);if(start==null||end==null)return '';const top=((start-min)/total)*100;const height=Math.max(3,((end-start)/total)*100);return `<div class="cal-week-block-band ${b.id===state.highlightedBlockId?'is-highlighted':''}" data-block-id="${safeAttr(b.id)}" data-action="calBlockDetail" data-id="${safeAttr(b.id)}" style="top:${top}%;height:${height}%;cursor:pointer">${safe(b.reason)}</div>`;}).join('')}${laidOut.map(ev=>{const top=((ev.startMin-min)/total)*100;const height=Math.max(ev.kind==='interview'?7:8,((ev.endMin-ev.startMin)/total)*100);const widthPct=100/ev.totalCols;const leftPct=ev.col*widthPct;const pos=`top:${top}%;height:${height}%;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);right:auto;`;if(ev.kind==='interview'){const iv=ev.item;return `<button type="button" class="cal-week-card interview ${iv.state==='completed'?'done':''}" style="${pos}" data-action="calInterview" data-id="${safeAttr(iv.id)}"><strong>Entrevista · ${safe(iv.student_name)}</strong><span>${safe(niceTime(iv.time))} · ${Number(iv.duration||30)} min</span><small>${iv.state==='completed'?'Realizada':'Entrevista'}</small></button>`;}const l=ev.item;return `<button type="button" class="cal-week-card ${l.status==='completed'?'done':''} ${l.status==='needs_reschedule'?'pending':''}" style="${pos}" data-action="calLesson" data-id="${l.id}"><strong>${safe(l.student_name)}</strong><span>${safe(niceTime(l.time))} · Aula ${l.lesson_number}</span><small>${safe(textStatus(l.status))}</small></button>`;}).join('')}</div></div>`;}).join('')}</div></div>`;
+  const pxPerMin=CLASSIC_WEEK_HOUR_PX/60;
+  return `<div class="cal-week-grid" style="--cal-hours:${hours.length};--cal-minutes:${min};--cal-total:${total};--hour-h:${CLASSIC_WEEK_HOUR_PX}px"><div class="cal-week-grid-head"><div class="cal-week-time-spacer"></div>${dates.map(d=>`<button type="button" class="cal-week-head-day ${d===today()?'is-today':''}" data-action="calOpenDay" data-date="${d}"><b>${shortDays[parse(d).getDay()]}</b><span>${dateBR(d)}</span></button>`).join('')}</div><div class="cal-week-grid-body"><div class="cal-week-time-col">${hours.map(h=>`<div class="cal-week-time-label">${String(Math.floor(h/60)).padStart(2,'0')}:00</div>`).join('')}</div>${dates.map(d=>{const lessons=sessionsFor(d,teacher);const interviews=interviewsFor(d,teacher);const blocks=blocksFor(d,teacher);const full=blocks.filter(isFullDayBlock);const partial=blocks.filter(b=>!isFullDayBlock(b));const fullHl=full.find(b=>b.id===state.highlightedBlockId);const datedSlots=slotPool.filter(s=>s.slot_date===d&&!lessons.some(l=>l.teacher_id===s.teacher_id&&asMinutes(l.time)<asMinutes(s.time)+Number(s.duration||60)&&asMinutes(s.time)<asMinutes(l.time)+Number(l.duration||60)));const {visible:laidOut,overflows}=layoutClassicWeekEvents([...lessons.map(l=>({kind:'lesson',item:l})),...interviews.map(iv=>({kind:'interview',item:iv}))]);return `<div class="cal-week-day-col ${full.length?'blocked-full':''}" data-date="${d}">${full.length?`<div class="cal-week-all-day ${fullHl?'is-highlighted':''}" data-block-id="${safeAttr((fullHl||full[0]).id)}" data-action="calBlockDetail" data-id="${safeAttr((fullHl||full[0]).id)}" style="cursor:pointer">${full.map(b=>safe(b.reason)).join(' · ')}</div>`:'<div class="cal-week-all-day empty">Disponível</div>'}<div class="cal-week-body-inner cal-readonly" aria-label="Aulas de ${dateBR(d)}">${hours.map(()=>`<div class="cal-week-hour-line"></div>`).join('')}${datedSlots.map(s=>{const start=asMinutes(s.time);if(start==null)return '';const dur=Math.max(15,Number(s.duration||60));const topPx=(start-min)*pxPerMin;const heightPx=Math.max(14,dur*pxPerMin-2);const slotTip=`${niceTime(s.time)} · Horário avulso (${dur} min) · ${teacherName(s.teacher_id)}`;return `<button type="button" class="cal-week-oneoff" style="top:${topPx}px;height:${heightPx}px" data-action="calSlotDetails" data-id="${safeAttr(s.id)}" title="${safeAttr(slotTip)}" aria-label="${safeAttr(slotTip)}"><strong>${safe(niceTime(s.time))} · Avulso</strong><span>${safe(teacherName(s.teacher_id))}</span></button>`;}).join('')}${partial.map(b=>{const start=asMinutes(b.start_time),end=asMinutes(b.end_time);if(start==null||end==null)return '';const topPx=(start-min)*pxPerMin;const heightPx=Math.max(14,(end-start)*pxPerMin-2);return `<div class="cal-week-block-band ${b.id===state.highlightedBlockId?'is-highlighted':''}" data-block-id="${safeAttr(b.id)}" data-action="calBlockDetail" data-id="${safeAttr(b.id)}" style="top:${topPx}px;height:${heightPx}px;cursor:pointer" title="${safeAttr(b.reason)}">${safe(b.reason)}</div>`;}).join('')}${laidOut.map(ev=>{const topPx=(ev.startMin-min)*pxPerMin;const rawHeightPx=(ev.endMin-ev.startMin)*pxPerMin;const heightPx=Math.max(14,rawHeightPx-2);const isNarrow=ev.displayCols>=2||ev.hasOverflow;let hPos='left:2px;width:calc(100% - 4px);right:auto;';if(ev.hasOverflow){hPos=ev.col===0?'left:2px;width:calc(41% - 3px);right:auto;':'left:calc(41% + 1px);width:calc(41% - 3px);right:auto;';}else if(ev.displayCols===2){hPos=ev.col===0?'left:2px;width:calc(50% - 3px);right:auto;':'left:calc(50% + 1px);width:calc(50% - 3px);right:auto;';}const pos=`top:${topPx}px;height:${heightPx}px;${hPos}`;const sizeCls=heightPx<36?'is-tight':(heightPx<54?'is-compact':'');const narrowCls=isNarrow?'is-narrow':'';if(ev.kind==='interview'){const iv=ev.item;const fullName=iv.student_name||'Lead';const shortName=formatClassicStudentName(fullName,isNarrow);const statusTxt=iv.state==='completed'?'Realizada':'Entrevista agendada';const tip=`Entrevista · ${fullName} · ${niceTime(iv.time)} (${ev.durMin} min) · ${statusTxt} · ${teacherName(iv.teacher_id)}`;return `<button type="button" class="cal-week-card interview ${iv.state==='completed'?'done':''} ${sizeCls} ${narrowCls}" style="${pos}" data-action="calInterview" data-id="${safeAttr(iv.id)}" data-start-min="${ev.startMin}" data-end-min="${ev.endMin}" title="${safeAttr(tip)}" aria-label="${safeAttr(tip)}"><strong>${isNarrow?safe(shortName):`Entrevista · ${safe(shortName)}`}</strong><span>${safe(niceTime(iv.time))}${isNarrow?'':` · ${ev.durMin} min`}</span><small>${iv.state==='completed'?'Realizada':'Entrevista'}</small></button>`;}const l=ev.item;const fullName=l.student_name||'Aluno';const shortName=formatClassicStudentName(fullName,isNarrow);const statusTxt=textStatus(l.status);const tip=`${fullName} · ${niceTime(l.time)} (${ev.durMin} min) · Aula ${l.lesson_number}/${l.total||'?'} · ${statusTxt} · ${teacherName(l.teacher_id)}`;return `<button type="button" class="cal-week-card ${l.status==='completed'?'done':''} ${l.status==='needs_reschedule'?'pending':''} ${sizeCls} ${narrowCls}" style="${pos}" data-action="calLesson" data-id="${l.id}" data-start-min="${ev.startMin}" data-end-min="${ev.endMin}" title="${safeAttr(tip)}" aria-label="${safeAttr(tip)}"><strong>${safe(shortName)}</strong><span>${safe(niceTime(l.time))}${isNarrow?'':` · Aula ${l.lesson_number}`}</span><small>${safe(statusTxt)}</small></button>`;}).join('')}${overflows.map(ov=>{const topPx=(ov.startMin-min)*pxPerMin;const heightPx=Math.max(14,(ov.endMin-ov.startMin)*pxPerMin-2);const pos=`top:${topPx}px;height:${heightPx}px;left:calc(82% + 1px);width:calc(18% - 3px);right:auto;`;const summary=ov.items.map(h=>`${h.item.student_name||(h.kind==='interview'?'Lead':'Aluno')} (${niceTime(h.item.time)})`).join('; ');const tip=`+${ov.items.length} aula(s) neste horário: ${summary} — clique para abrir o dia`;return `<button type="button" class="cal-week-overflow-card" style="${pos}" data-action="calOpenDay" data-date="${d}" data-start-min="${ov.startMin}" data-end-min="${ov.endMin}" title="${safeAttr(tip)}" aria-label="${safeAttr(tip)}"><strong>+${ov.items.length}</strong></button>`;}).join('')}</div></div>`;}).join('')}</div></div>`;
  }
  function monthView(){
   const month=parse(state.selected);month.setDate(1);

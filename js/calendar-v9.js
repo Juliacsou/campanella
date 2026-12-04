@@ -1,4 +1,4 @@
-import { createClassReport } from './class-report.js?v=8.9.6';
+import { createClassReport } from './class-report.js?v=8.9.7';
 
 // Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
 // Versão 8.9.6 — Virada: Calendário Novo como padrão
