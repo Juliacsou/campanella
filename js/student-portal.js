@@ -773,7 +773,7 @@ export function createStudentPortalTeamController(deps) {
 
       <div class="spl-setting-row">
         <label for="splShowLessonCount">
-          <input id="splShowLessonCount" type="checkbox" ${linkData.show_lesson_count !== false ? 'checked' : ''} data-action="calPortalToggleCount">
+          <input id="splShowLessonCount" type="checkbox" ${linkData.show_lesson_count !== false ? 'checked' : ''}>
           <span>Mostrar número de aulas</span>
         </label>
         <span class="muted" style="font-size:12px;">${linkData.show_lesson_count !== false ? 'Visível' : 'Oculto'}</span>

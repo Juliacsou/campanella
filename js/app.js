@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.4';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.4';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.4';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.4';
-import {createCalendar} from './calendar-v6.js?v=8.9.4';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.4';
-import {parseCSV,isoDate} from './csv.js?v=8.9.4';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.4';
-import {startStudentPortal} from './student-portal.js?v=8.9.4';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.4';
+import {TEMPLATES} from './templates.js?v=8.9.5';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.5';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.5';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.5';
+import {createCalendar} from './calendar-v6.js?v=8.9.5';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.5';
+import {parseCSV,isoDate} from './csv.js?v=8.9.5';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.5';
+import {startStudentPortal} from './student-portal.js?v=8.9.5';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.5';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -877,7 +877,10 @@ function syncPanelRoute(){
  const h=location.hash||'';
  if(h.startsWith('#portal/')||h.startsWith('#orcamento/')||h.startsWith('#pre-matricula/')||h.startsWith('#assinar/')||h.startsWith('#entrevista/')||h.startsWith('#professor/')||h.startsWith('#admin/'))return;
  let target='#/visao-geral';
- if(ui.page==='student-profile'&&ui.studentId)target=`#/aluno/${ui.studentId}`;
+ if(ui.page==='student-profile'&&ui.studentId){
+  const pTab=calendar.getProfileTab?.()||'sobre';
+  target=`#/aluno/${ui.studentId}${pTab&&pTab!=='sobre'?`?aba=${encodeURIComponent(pTab)}`:''}`;
+ }
  else if(ui.page==='calendar'){
   const v9State=calendar.v9?.getState();
   if(v9State?.studentId){
@@ -906,7 +909,14 @@ function applyPanelRouteFromHash(){
  const searchParams = new URLSearchParams(queryString || '');
  if(path.startsWith('aluno/')){
   const sid=path.slice(6).split(/[/?#]/)[0].trim();
-  if(sid){ui.studentId=sid;ui.page='student-profile';}
+  const aba=searchParams.get('aba');
+  if(sid){
+   const changedStudent=ui.studentId!==sid;
+   ui.studentId=sid;
+   ui.page='student-profile';
+   if(aba&&['sobre','contratos','calendario','reports'].includes(aba))calendar.setProfileTab?.(aba);
+   else if(changedStudent)calendar.setProfileTab?.('sobre');
+  }
   return;
  }
  const mapped=SLUG_TO_PAGE[path]||path;
@@ -1136,28 +1146,48 @@ async function refresh(){
  }
  render();
 }
+let _lastRenderKey='';
 function render(){
  if(!ui.user)return;
  if(ui.role==='teacher'){calendar.renderCalendar();return;}
  if(!ui.schoolId&&!ui.isPlatformAdmin){$('#app').innerHTML=noSchoolPage();return;}
  if(!ui.schoolId&&ui.isPlatformAdmin&&!ui.page.startsWith('profile')&&ui.page!=='licenses')ui.page='licenses';
+ const curKey=`${ui.page}|${ui.studentId||''}`;
+ const sameView=curKey===_lastRenderKey;
+ const prevWinX=sameView?window.scrollX:0;
+ const prevWinY=sameView?window.scrollY:0;
+ const prevMainEl=document.querySelector('.main');
+ const prevMainTop=sameView&&prevMainEl?prevMainEl.scrollTop:0;
+ const prevContentEl=document.querySelector('.content');
+ const prevContentTop=sameView&&prevContentEl?prevContentEl.scrollTop:0;
+ _lastRenderKey=curKey;
  syncPanelRoute();
  const globalView=ui.isPlatformAdmin&&(ui.page==='licenses'||!ui.schoolId);
  $('#app').innerHTML=globalView?platformOnlyShell():shell();
- if(ui.page==='licenses'&&ui.isPlatformAdmin){$('#pageContent').innerHTML=licensesView();return;}
- if(ui.page==='profile'||ui.page.startsWith('profile-')){$('#pageContent').innerHTML=profileView();return;}
- if(ui.page==='schools'){$('#pageContent').innerHTML=schoolsView();return;}
- if(ui.page==='student-profile'){$('#pageContent').innerHTML=studentProfilePage();return;}
+ const restoreScroll=()=>{
+  if(!sameView)return;
+  const c=document.querySelector('.content');
+  if(c&&prevContentTop)c.scrollTop=prevContentTop;
+  const m=document.querySelector('.main');
+  if(m&&prevMainTop)m.scrollTop=prevMainTop;
+  if(prevWinY||prevWinX)window.scrollTo(prevWinX,prevWinY);
+ };
+ if(ui.page==='licenses'&&ui.isPlatformAdmin){$('#pageContent').innerHTML=licensesView();restoreScroll();return;}
+ if(ui.page==='profile'||ui.page.startsWith('profile-')){$('#pageContent').innerHTML=profileView();restoreScroll();return;}
+ if(ui.page==='schools'){$('#pageContent').innerHTML=schoolsView();restoreScroll();return;}
+ if(ui.page==='student-profile'){$('#pageContent').innerHTML=studentProfilePage();restoreScroll();return;}
  if(ui.page==='settings-backup'&&!EXTERNAL_SIGNATURE_ENABLED)ui.page='settings';
  if(ui.page==='settings-enrollment-rules')ui.page='settings';
- if(ui.page==='settings'||ui.page.startsWith('settings-')){$('#pageContent').innerHTML=settingsView();return;}
- if(!ui.licenseActive&&!ui.licenseChecking){$('#pageContent').innerHTML=licenseBlockView();return;}
+ if(ui.page==='settings'||ui.page.startsWith('settings-')){$('#pageContent').innerHTML=settingsView();restoreScroll();return;}
+ if(!ui.licenseActive&&!ui.licenseChecking){$('#pageContent').innerHTML=licenseBlockView();restoreScroll();return;}
  if(isCurrentSchoolCrmOnly()&&MANAGEMENT_PAGES.includes(ui.page)){
   $('#pageContent').innerHTML=planUpgradeBlockedView(ui.page);
+  restoreScroll();
   return;
  }
  const func={dashboard,calendar:calendar.view,leads:crm.view,interviews:interviewsView,contracts:contractsView,students:studentsView,directory:directoryView,teachers:teachersView,packages:packagesView,templates:templatesView}[ui.page]||dashboard;
  $('#pageContent').innerHTML=func();
+ restoreScroll();
 }
 function isPreexistingContract(c){return !!(c&&(c.template_version==='preexisting'||c.terms?.is_preexisting_contract||String(c.audit?.method||'').startsWith('preexisting_')));};
 function enrollmentState(c){if(c.status==='closed'||c.status==='superseded')return 'closed';if(c.status!=='signed')return null;if(c.terms?.start_date>today())return 'scheduled';return diffDays(c.terms?.end_date||'')<0?'expired':'active';}
@@ -1880,17 +1910,25 @@ function studentsView(){
 })()}`]);}),'Nenhuma matrícula neste filtro.')}</section>`;
 }
 
-async function studentDetail(id){
+async function studentDetail(id,opts={}){
  const s=lookup('students',id);if(!s)throw new Error('Aluno não encontrado.');
  const origin=ui.page==='student-profile'?(ui.studentReturnPage||'directory'):ui.page;
+ const changedStudent=ui.studentId!==id;
  // Perfil é uma pagina: nunca mostrar os dados do aluno em um modal.
  closeModal();
  ui.studentReturnPage=origin;ui.studentId=id;ui.page='student-profile';ui.search='';
+ if(opts?.tab)calendar.setProfileTab?.(opts.tab);
+ else if(changedStudent)calendar.setProfileTab?.('sobre');
  await calendar.openStudent(id,false);
  if(ui.page==='student-profile'&&ui.studentId===id)render();
 }
 function studentProfilePage(){
  const s=lookup('students',ui.studentId);if(!s)return '<section class="panel"><p>Aluno não encontrado.</p></section>';
+ // D72: evita flash do perfil do aluno anterior enquanto o perfil atual carrega
+ const loadedId=calendar.getStudentProfileId?.();
+ if(loadedId&&loadedId!==s.id){
+  return `<section class="panel cal-section" style="padding:28px;text-align:center;"><p class="muted">Carregando perfil de <strong>${safe(s.full_name)}</strong>…</p></section>`;
+ }
  const all=db.contracts.filter(c=>c.student_id===s.id||c.student2_id===s.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
  const latest=all.find(c=>c.status==='signed')||all[0];
  const curTeacher=s.calendar_teacher_id||latest?.terms?.teacher_id;
@@ -3948,6 +3986,9 @@ document.addEventListener('click',e=>{if(e.target.closest('#toast')){dismissToas
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.account-popover[open]').forEach(d=>d.removeAttribute('open'));document.querySelectorAll('.contract-actions-dropdown[open]').forEach(d=>d.removeAttribute('open'));}if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('.cal-editor-target')){e.preventDefault();e.target.click();}});
 document.addEventListener('click',async e=>{
  const x=e.target.closest('[data-action]');if(!x||appBusy)return;
+ // D79/D93: nunca tratar clique de abertura de <select> nem toggle de checkbox pelo roteador de click
+ if(x.tagName==='SELECT'||(x.tagName==='INPUT'&&['checkbox','radio'].includes(x.type)))return;
+ if(x.closest('#ccReportDrawerWrap'))return;
  document.querySelectorAll('.contract-actions-dropdown[open]').forEach(d=>{if(!d.contains(x))d.removeAttribute('open');});
  const {action,id,page,plan}=x.dataset;
  x.closest('.contract-actions-dropdown')?.removeAttribute('open');
@@ -3956,10 +3997,10 @@ document.addEventListener('click',async e=>{
  if(action==='setThemeMode'){window.setThemeMode(x.dataset.mode);return;}
  if(action==='toggleNavGroup'){toggleNavGroup(x.dataset.group, e);return;}
  if(action==='toggleSidebar'){toggleSidebar();return;}
- if(!['calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
+ if(!['calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','calProfileMainTab','calProfileCalTab','calProfileReportSubtab','calProfileCalNav','calStudentLessonsTab','ccToggleSortDir','calV9MonthCellClick','calV9ToggleMultiSelect','calV9ClearSelectedDates','calV9FilterSelectedWeekday','calV9ToggleLegend','calV9CloseLegend','calV9StudentBarClear','calV9StudentBarSameWeekday','calV9StudentBarViewDay','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
  try{
  if(action.startsWith('onb'))return await onboarding.action(action,x);
- if(action.startsWith('cal'))return await calendar.action(action,x,e);
+ if(action.startsWith('cal')||action.startsWith('cc'))return await calendar.action(action,x,e);
  if(action==='close')return closeModal();
  if(action==='showSignup'){$('#app').innerHTML=signupPage();return;}
  if(action==='showForgotPassword'){$('#app').innerHTML=forgotPasswordPage();return;}
@@ -4364,7 +4405,7 @@ document.addEventListener('change',async e=>{
   }
   syncContractExtraFields(e.target.form);
  }
- if(e.target.id==='calBlocksPeriodSelect'||e.target.id==='calTeacherFilter'||e.target.id==='calV9TeacherFilter'||e.target.form?.id==='calStudentSlotsForm'||e.target.form?.id==='calBulkSlotForm'||e.target.form?.id==='calStudentPauseForm'||e.target.name==='cal_student_teacher'||['end_date','cal_manual_end','cal_slot','cal_start_date'].includes(e.target.name)||(['start_date','lessons_count'].includes(e.target.name)&&e.target.form?.querySelector('.cal-enrollment'))||(e.target.name==='teacher_id'&&['manualEnrollmentForm','renewForm','crmLeadFicheForm'].includes(e.target.form?.id))){try{await calendar.change(e.target);syncContractExtraFields(e.target.form);}catch(err){errors(err);}return;}
+ if(e.target.id==='calBlocksPeriodSelect'||e.target.id==='calTeacherFilter'||e.target.id==='calV9TeacherFilter'||e.target.id==='ccReportsPeriodFilter'||e.target.id==='ccReportsHomeworkFilter'||e.target.id==='ccReportsUnrecordedFilter'||e.target.id==='splShowLessonCount'||e.target.form?.id==='calStudentSlotsForm'||e.target.form?.id==='calBulkSlotForm'||e.target.form?.id==='calStudentPauseForm'||e.target.name==='cal_student_teacher'||['end_date','cal_manual_end','cal_slot','cal_start_date'].includes(e.target.name)||(['start_date','lessons_count'].includes(e.target.name)&&e.target.form?.querySelector('.cal-enrollment'))||(e.target.name==='teacher_id'&&['manualEnrollmentForm','renewForm','crmLeadFicheForm'].includes(e.target.form?.id))){try{await calendar.change(e.target);syncContractExtraFields(e.target.form);}catch(err){errors(err);}return;}
  if(e.target.name==='docx_file'&&e.target.form?.id==='typeForm'){
   const file=e.target.files?.[0];if(!file){renderDocxReport(null);return;}
   const report=$('#docxValidation');if(report)report.textContent='Analisando campos e marcadores do DOCX…';
@@ -5996,11 +6037,12 @@ window.addEventListener('hashchange',async()=>{
  if(location.hash.includes('access_token=')||location.hash.includes('error='))return;
  if(location.hash.startsWith('#portal/')||location.hash.startsWith('#assinar/')||location.hash.startsWith('#pre-matricula/')||location.hash.startsWith('#entrevista/')||location.hash.startsWith('#orcamento/')||location.hash.startsWith('#professor/')||location.hash.startsWith('#admin/')){location.reload();return;}
  if(ui.user&&ui.role==='admin'&&location.hash.startsWith('#/')){
-  const prevPage=ui.page,prevStudent=ui.studentId;
+  const prevPage=ui.page,prevStudent=ui.studentId,prevProfileTab=calendar.getProfileTab?.();
   applyPanelRouteFromHash();
-  if(ui.page!==prevPage||ui.studentId!==prevStudent||(ui.page==='calendar'&&location.hash.includes('aluno='))){
+  const nextProfileTab=calendar.getProfileTab?.();
+  if(ui.page!==prevPage||ui.studentId!==prevStudent||nextProfileTab!==prevProfileTab||(ui.page==='calendar'&&location.hash.includes('aluno='))){
    ensureActiveNavGroupOpen();
-   if(ui.page==='student-profile'&&ui.studentId){
+   if(ui.page==='student-profile'&&ui.studentId&&ui.studentId!==prevStudent){
     await calendar.openStudent(ui.studentId,false).catch(()=>{});
    }
    render();

@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.4';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.4';
-import {createClassReport} from './class-report.js?v=8.9.4';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.4';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.5';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.5';
+import {createClassReport} from './class-report.js?v=8.9.5';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.5';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -10,7 +10,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const studentPortal = createStudentPortalTeamController({sb,showModal,toast,school:()=>ui.schoolId});
  const weekNames=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
  const shortDays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
- let state={selected:today(),mode:'week',teacher:'all',snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',studentId:null,studentProfile:null,studentReports:[],rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
+ let state={selected:today(),mode:'week',teacher:'all',slotsTeacher:null,snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',profileMainTab:'sobre',profileReportSubtab:'diary',profileCalTab:'year',studentId:null,studentProfile:null,studentReports:[],rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
  const call=async (method,params={})=>{const {data,error}=await sb.rpc(method,params);if(error)throw error;return data;};
  const iso=(d)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  const parse=(s)=>new Date((s||today())+'T12:00:00');
@@ -22,12 +22,13 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const selectedTeacher=()=>{
   if(teacherMode())return ui.teacherId;
   const active=(state.snapshot?.teachers||[]).filter(t=>t.active!==false);
+  if(state.page==='slots'){
+   if(state.slotsTeacher&&(!active.length||active.some(t=>t.id===state.slotsTeacher)))return state.slotsTeacher;
+   if(state.teacher&&state.teacher!=='all'&&(!active.length||active.some(t=>t.id===state.teacher)))return state.teacher;
+   return active.length?active[0].id:null;
+  }
   if(state.teacher&&state.teacher!=='all'){
    if(!active.length||active.some(t=>t.id===state.teacher))return state.teacher;
-  }
-  if(state.page==='slots'&&active.length){
-   state.teacher=active[0].id;
-   return state.teacher;
   }
   return null;
  };
@@ -229,6 +230,35 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   return `<div class="cal-day ${fullDay?'is-blocked':''}"><h3>${safe(parse(selected).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))}</h3>${blocks.length?`<div class="cal-block-alert">${navIcon('lock')} ${blocks.map(x=>safe(x.reason)).join(' · ')}</div>`:''}${combined.length?combined.map(x=>x.kind==='interview'?interviewDayCard(x.item):dayCard(x.item)).join(''):'<p class="muted">Nenhuma aula agendada para este dia.</p>'}
   ${oneOffs.length?`<div class="cal-oneoff-list"><h4>Horários avulsos disponíveis</h4>${oneOffs.map(s=>`<button type="button" class="cal-oneoff-chip" data-action="calSlotDetails" data-id="${safeAttr(s.id)}">${safe(niceTime(s.time))} · ${Number(s.duration)} min · ${safe(teacherName(s.teacher_id))}</button>`).join('')}</div>`:''}</div>`;
  }
+ function layoutClassicWeekEvents(rawEvents){
+  const items=rawEvents.map(ev=>{
+   const startMin=asMinutes(ev.item.time);
+   const dur=Math.max(15,Number(ev.item.duration||(ev.kind==='interview'?30:60)));
+   return {...ev,startMin,endMin:startMin==null?null:startMin+dur};
+  }).filter(ev=>ev.startMin!=null).sort((a,b)=>a.startMin-b.startMin||(b.endMin-b.startMin)-(a.endMin-a.startMin));
+  const out=[];
+  let cluster=[],clusterEnd=-1;
+  const flush=()=>{
+   if(!cluster.length)return;
+   const colEnds=[];
+   for(const ev of cluster){
+    let col=0;
+    while(col<colEnds.length&&colEnds[col]>ev.startMin)col++;
+    colEnds[col]=ev.endMin;
+    ev.col=col;
+   }
+   const totalCols=Math.max(1,colEnds.length);
+   for(const ev of cluster){ev.totalCols=totalCols;out.push(ev);}
+   cluster=[];clusterEnd=-1;
+  };
+  for(const ev of items){
+   if(!cluster.length){cluster=[ev];clusterEnd=ev.endMin;}
+   else if(ev.startMin<clusterEnd){cluster.push(ev);clusterEnd=Math.max(clusterEnd,ev.endMin);}
+   else{flush();cluster=[ev];clusterEnd=ev.endMin;}
+  }
+  flush();
+  return out;
+ }
  function weekView(){
   const dates=Array.from({length:7},(_,i)=>shift(startOfWeek(state.selected),i));
   const teacher=selectedTeacher();
@@ -242,7 +272,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   min=Math.max(6*60,Math.floor(min/60)*60);max=Math.min(23*60,Math.ceil(max/60)*60);if(max-min<8*60)max=min+8*60;
   const hours=Array.from({length:Math.max(1,Math.round((max-min)/60))},(_,i)=>min+i*60);
   const total=max-min;
-  return `<div class="cal-week-grid" style="--cal-hours:${hours.length};--cal-minutes:${min};--cal-total:${total}"><div class="cal-week-grid-head"><div class="cal-week-time-spacer"></div>${dates.map(d=>`<button type="button" class="cal-week-head-day ${d===today()?'is-today':''}" data-action="calOpenDay" data-date="${d}"><b>${shortDays[parse(d).getDay()]}</b><span>${dateBR(d)}</span></button>`).join('')}</div><div class="cal-week-grid-body"><div class="cal-week-time-col">${hours.map(h=>`<div class="cal-week-time-label">${String(Math.floor(h/60)).padStart(2,'0')}:00</div>`).join('')}</div>${dates.map(d=>{const lessons=sessionsFor(d,teacher);const interviews=interviewsFor(d,teacher);const blocks=blocksFor(d,teacher);const full=blocks.filter(isFullDayBlock);const partial=blocks.filter(b=>!isFullDayBlock(b));const datedSlots=slotPool.filter(s=>s.slot_date===d&&!lessons.some(l=>l.teacher_id===s.teacher_id&&asMinutes(l.time)<asMinutes(s.time)+Number(s.duration||60)&&asMinutes(s.time)<asMinutes(l.time)+Number(l.duration||60)));return `<div class="cal-week-day-col ${full.length?'blocked-full':''}">${full.length?`<div class="cal-week-all-day">${full.map(b=>safe(b.reason)).join(' · ')}</div>`:'<div class="cal-week-all-day empty">Disponível</div>'}<div class="cal-week-body-inner cal-readonly" aria-label="Aulas de ${dateBR(d)}">${hours.map(()=>`<div class="cal-week-hour-line"></div>`).join('')}${datedSlots.map(s=>{const start=asMinutes(s.time);const top=((start-min)/total)*100;const height=Math.max(4,(Number(s.duration||60)/total)*100);return `<button type="button" class="cal-week-oneoff" style="top:${top}%;height:${height}%" data-action="calSlotDetails" data-id="${safeAttr(s.id)}"><strong>${safe(niceTime(s.time))} · Avulso</strong><span>${safe(teacherName(s.teacher_id))}</span></button>`;}).join('')}${partial.map(b=>{const start=asMinutes(b.start_time),end=asMinutes(b.end_time);if(start==null||end==null)return '';const top=((start-min)/total)*100;const height=Math.max(3,((end-start)/total)*100);return `<div class="cal-week-block-band" style="top:${top}%;height:${height}%">${safe(b.reason)}</div>`;}).join('')}${lessons.map(l=>{const start=asMinutes(l.time);const top=((start-min)/total)*100;const height=Math.max(8,(Number(l.duration||60)/total)*100);return `<button type="button" class="cal-week-card ${l.status==='completed'?'done':''} ${l.status==='needs_reschedule'?'pending':''}" style="top:${top}%;height:${height}%" data-action="calLesson" data-id="${l.id}"><strong>${safe(l.student_name)}</strong><span>${safe(niceTime(l.time))} · Aula ${l.lesson_number}</span><small>${safe(textStatus(l.status))}</small></button>`;}).join('')}${interviews.map(iv=>{const start=asMinutes(iv.time);const top=((start-min)/total)*100;const height=Math.max(7,(Number(iv.duration||30)/total)*100);return `<button type="button" class="cal-week-card interview ${iv.state==='completed'?'done':''}" style="top:${top}%;height:${height}%" data-action="calInterview" data-id="${safeAttr(iv.id)}"><strong>Entrevista · ${safe(iv.student_name)}</strong><span>${safe(niceTime(iv.time))} · ${Number(iv.duration||30)} min</span><small>${iv.state==='completed'?'Realizada':'Entrevista'}</small></button>`;}).join('')}</div></div>`;}).join('')}</div></div>`;
+  return `<div class="cal-week-grid" style="--cal-hours:${hours.length};--cal-minutes:${min};--cal-total:${total}"><div class="cal-week-grid-head"><div class="cal-week-time-spacer"></div>${dates.map(d=>`<button type="button" class="cal-week-head-day ${d===today()?'is-today':''}" data-action="calOpenDay" data-date="${d}"><b>${shortDays[parse(d).getDay()]}</b><span>${dateBR(d)}</span></button>`).join('')}</div><div class="cal-week-grid-body"><div class="cal-week-time-col">${hours.map(h=>`<div class="cal-week-time-label">${String(Math.floor(h/60)).padStart(2,'0')}:00</div>`).join('')}</div>${dates.map(d=>{const lessons=sessionsFor(d,teacher);const interviews=interviewsFor(d,teacher);const blocks=blocksFor(d,teacher);const full=blocks.filter(isFullDayBlock);const partial=blocks.filter(b=>!isFullDayBlock(b));const datedSlots=slotPool.filter(s=>s.slot_date===d&&!lessons.some(l=>l.teacher_id===s.teacher_id&&asMinutes(l.time)<asMinutes(s.time)+Number(s.duration||60)&&asMinutes(s.time)<asMinutes(l.time)+Number(l.duration||60)));const laidOut=layoutClassicWeekEvents([...lessons.map(l=>({kind:'lesson',item:l})),...interviews.map(iv=>({kind:'interview',item:iv}))]);return `<div class="cal-week-day-col ${full.length?'blocked-full':''}">${full.length?`<div class="cal-week-all-day">${full.map(b=>safe(b.reason)).join(' · ')}</div>`:'<div class="cal-week-all-day empty">Disponível</div>'}<div class="cal-week-body-inner cal-readonly" aria-label="Aulas de ${dateBR(d)}">${hours.map(()=>`<div class="cal-week-hour-line"></div>`).join('')}${datedSlots.map(s=>{const start=asMinutes(s.time);const top=((start-min)/total)*100;const height=Math.max(4,(Number(s.duration||60)/total)*100);return `<button type="button" class="cal-week-oneoff" style="top:${top}%;height:${height}%" data-action="calSlotDetails" data-id="${safeAttr(s.id)}"><strong>${safe(niceTime(s.time))} · Avulso</strong><span>${safe(teacherName(s.teacher_id))}</span></button>`;}).join('')}${partial.map(b=>{const start=asMinutes(b.start_time),end=asMinutes(b.end_time);if(start==null||end==null)return '';const top=((start-min)/total)*100;const height=Math.max(3,((end-start)/total)*100);return `<div class="cal-week-block-band" style="top:${top}%;height:${height}%">${safe(b.reason)}</div>`;}).join('')}${laidOut.map(ev=>{const top=((ev.startMin-min)/total)*100;const height=Math.max(ev.kind==='interview'?7:8,((ev.endMin-ev.startMin)/total)*100);const widthPct=100/ev.totalCols;const leftPct=ev.col*widthPct;const pos=`top:${top}%;height:${height}%;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);right:auto;`;if(ev.kind==='interview'){const iv=ev.item;return `<button type="button" class="cal-week-card interview ${iv.state==='completed'?'done':''}" style="${pos}" data-action="calInterview" data-id="${safeAttr(iv.id)}"><strong>Entrevista · ${safe(iv.student_name)}</strong><span>${safe(niceTime(iv.time))} · ${Number(iv.duration||30)} min</span><small>${iv.state==='completed'?'Realizada':'Entrevista'}</small></button>`;}const l=ev.item;return `<button type="button" class="cal-week-card ${l.status==='completed'?'done':''} ${l.status==='needs_reschedule'?'pending':''}" style="${pos}" data-action="calLesson" data-id="${l.id}"><strong>${safe(l.student_name)}</strong><span>${safe(niceTime(l.time))} · Aula ${l.lesson_number}</span><small>${safe(textStatus(l.status))}</small></button>`;}).join('')}</div></div>`;}).join('')}</div></div>`;
  }
  function monthView(){
   const month=parse(state.selected);month.setDate(1);
@@ -810,14 +840,20 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    </div>
   `);
  }
- function newStudentPauseModal(studentId=null,defaultDate=null){
-  const tId=teacherMode()?ui.teacherId:selectedTeacher();
-  const students=data().students.filter(s=>!tId||s.teacher_id===tId);
-  const chosenStudent=studentId||state.studentId||(students.length===1?(students[0].student_id||students[0].id):null);
+ function newStudentPauseModal(studentId=null,defaultDate=null,opts={}){
+  const tId=teacherMode()?ui.teacherId:(opts?.teacherId!==undefined?opts.teacherId:selectedTeacher());
+  const allStudents=data().students||[];
+  const filtered=allStudents.filter(s=>!tId||s.teacher_id===tId);
+  const students=filtered.length?filtered:allStudents;
+  const chosenStudent=studentId||opts?.studentId||state.studentId||(students.length===1?(students[0].student_id||students[0].id):null);
+  const chosenInList=chosenStudent&&students.some(s=>(s.student_id||s.id)===chosenStudent);
+  const studentOptions=chosenStudent&&!chosenInList&&state.studentProfile?.id===chosenStudent
+   ? [{student_id:state.studentProfile.id,name:state.studentProfile.name},...students]
+   : students;
   const minDate=teacherMode()?today():'2000-01-01';
   const rawStart=defaultDate||today();
   const dateStart=teacherMode()&&rawStart<today()?today():rawStart;
-  const dateEnd=dateStart>=(defaultDate||'')?shift(dateStart,7):defaultDate;
+  const dateEnd=opts?.toDate&&opts.toDate>=dateStart?opts.toDate:(dateStart>=(defaultDate||'')?shift(dateStart,7):defaultDate);
   state.pausePreview=null;
 
   showModal(`
@@ -830,13 +866,13 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
       <span>Aluno</span>
       ${chosenStudent&&studentId ? `
        <select disabled>
-        ${students.map(s=>{const sid=s.student_id||s.id;return `<option value="${sid}" ${sid===chosenStudent?'selected':''}>${safe(s.name||s.full_name)}</option>`;}).join('')}
+        ${studentOptions.map(s=>{const sid=s.student_id||s.id;return `<option value="${sid}" ${sid===chosenStudent?'selected':''}>${safe(s.name||s.full_name)}</option>`;}).join('')}
        </select>
        <input type="hidden" name="student_id" value="${safeAttr(chosenStudent)}">
       ` : `
        <select name="student_id" required>
         <option value="">Selecione o aluno...</option>
-        ${students.map(s=>{const sid=s.student_id||s.id;return `<option value="${sid}" ${sid===chosenStudent?'selected':''}>${safe(s.name||s.full_name)}</option>`;}).join('')}
+        ${studentOptions.map(s=>{const sid=s.student_id||s.id;return `<option value="${sid}" ${sid===chosenStudent?'selected':''}>${safe(s.name||s.full_name)}</option>`;}).join('')}
        </select>
       `}
      </label>
@@ -851,10 +887,10 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
      <label class="field wide">
       <span>O que fazer com as aulas futuras do pacote?</span>
       <select name="pause_mode">
-       <option value="push" selected>Empurrar para o final do pacote (mantém horários habituais)</option>
+       <option value="push" selected>Realocar para o final dentro da vigência do contrato (o que não couber fica a reagendar)</option>
        <option value="reschedule">Deixar aulas pendentes para reagendar individualmente</option>
       </select>
-      <small class="muted" style="margin-top:4px;display:block;">Em matrículas de recorrência mensal, as aulas futuras do período são canceladas automaticamente.</small>
+      <small class="muted" style="margin-top:4px;display:block;">A data de término do contrato nunca é alterada. Em recorrência mensal, as aulas futuras do período são canceladas.</small>
      </label>
      <label class="field wide">
       <span>Motivo / Justificativa</span>
@@ -866,6 +902,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
      <strong>Regras da pausa:</strong>
      <ul style="margin:6px 0 0 18px;padding:0;">
       <li>Apenas aulas futuras (hoje ou após, fuso de São Paulo) entram no impacto. Aulas passadas e já registradas permanecem intactas.</li>
+      <li>A data de término do contrato nunca é estendida: aulas que não couberem na vigência atual ficam pendentes para reagendar, preservando o saldo.</li>
       <li>Cancelar a pausa posteriormente não desfaz as aulas já realocadas.</li>
      </ul>
     </div>
@@ -876,10 +913,11 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    </form>
   `);
  }
- function openFitRescheduleModal(date){
+ function openFitRescheduleModal(date,opts={}){
   const d=date||state.selected||today();
-  const teacher=selectedTeacher();
-  const pending=(data().lessons||[]).filter(l=>l.status==='needs_reschedule'&&(!teacher||l.teacher_id===teacher)&&(!state.studentId||l.student_id===state.studentId||l.student2_id===state.studentId));
+  const teacher=opts?.teacherId!==undefined?opts.teacherId:selectedTeacher();
+  const activeStudent=opts?.studentId!==undefined?opts.studentId:state.studentId;
+  const pending=(data().lessons||[]).filter(l=>l.status==='needs_reschedule'&&(!teacher||l.teacher_id===teacher)&&(!activeStudent||l.student_id===activeStudent||l.student2_id===activeStudent));
   if(!pending.length){toast('Nenhuma aula pendente de reagendamento neste contexto.');return;}
   showModal(`
    <div class="eyebrow">Encaixar aula a reagendar</div>
@@ -901,13 +939,41 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    <div class="form-footer" style="margin-top:16px;"><button type="button" class="btn ghost" data-action="close">Fechar</button></div>
   `);
  }
- function openDayMenu(date){
+ function openPendingReschedulesModal(opts={}){
+  const teacher=opts?.teacherId!==undefined?opts.teacherId:selectedTeacher();
+  const activeStudent=opts?.studentId!==undefined?opts.studentId:null;
+  const pending=(data().lessons||[]).filter(l=>l.status==='needs_reschedule'&&(!teacher||l.teacher_id===teacher)&&(!activeStudent||l.student_id===activeStudent||l.student2_id===activeStudent));
+  showModal(`
+   <div class="eyebrow">Reagendamentos pendentes</div>
+   <h2>Aulas a reagendar (${pending.length})</h2>
+   ${pending.length?`
+    <div class="cc-day-menu-items" style="margin-top:12px;">
+     ${pending.map(l=>`
+      <div class="cc-day-menu-item">
+       <div class="cc-day-menu-item-info">
+        <strong>${safe(l.student_name)} · Aula #${l.lesson_number}</strong>
+        <small>${safe(teacherName(l.teacher_id))} · ${Number(l.duration||60)} min · era ${l.original_date?dateBR(l.original_date):'Data pendente'}${l.original_time?' às '+safe(niceTime(l.original_time)):''}</small>
+       </div>
+       <div class="cc-day-menu-item-actions">
+        ${control('calReschedule','Reagendar',`data-id="${safeAttr(l.id)}"`,'primary')}
+        ${control('calSkipLesson','Pular data',`data-id="${safeAttr(l.id)}"`,'ghost')}
+       </div>
+      </div>
+     `).join('')}
+    </div>
+   `:'<p class="muted" style="margin-top:12px;">Nenhuma aula pendente de reagendamento neste filtro.</p>'}
+   <div class="form-footer" style="margin-top:16px;"><button type="button" class="btn ghost" data-action="close">Fechar</button></div>
+  `);
+ }
+ function openDayMenu(date,opts={}){
   const d=date||state.selected||today();
   const dt=parse(d);
-  const teacher=selectedTeacher();
-  const lessons=sessionsFor(d,teacher);
+  // D86: respeita explicitamente o filtro do chamador (ex.: V9) sem vazar filtro da aba Horários
+  const teacher=opts?.teacherId!==undefined?opts.teacherId:selectedTeacher();
+  const activeStudent=opts?.studentId!==undefined?opts.studentId:(state.studentId||(v9&&v9.getState?v9.getState().studentId:null));
+  const rawLessons=sessionsFor(d,teacher);
+  const lessons=activeStudent?rawLessons.filter(l=>l.student_id===activeStudent||l.student2_id===activeStudent):rawLessons;
   const blocks=blocksFor(d,teacher);
-  const activeStudent=state.studentId||(v9&&v9.getState?v9.getState().studentId:null);
   const pauses=activeStudent?pausesFor(d,teacher,activeStudent):[];
   const dayName=weekNames[dt.getDay()];
   const dateFormatted=dateBR(d);
@@ -925,7 +991,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
     <button type="button" class="btn light" data-action="calDayMenuViewDay" data-date="${d}">
      📅 Ver o dia
     </button>
-    ${isPastDay && teacherMode() ? `
+    ${activeStudent ? '' : (isPastDay && teacherMode() ? `
      <button type="button" class="btn light" disabled title="Bloqueio em data passada não disponível para professor. Use a aba Bloqueios com um administrador se necessário.">
       ${navIcon('lock')} Bloquear (indisponível no passado)
      </button>
@@ -933,9 +999,9 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
      <button type="button" class="btn light" data-action="calDayMenuNewBlock" data-date="${d}">
       ${navIcon('lock')} ${isPastDay ? '+ Bloqueio histórico' : '+ Novo bloqueio'}
      </button>
-    `}
+    `)}
     ${canPauseContext ? `
-     <button type="button" class="btn light" data-action="calDayMenuNewPause" data-date="${d}">
+     <button type="button" class="btn light" data-action="calDayMenuNewPause" data-date="${d}" ${activeStudent?`data-student="${safeAttr(activeStudent)}"`:''}>
       ⏸ + Pausa do aluno
      </button>
     ` : ''}
@@ -945,7 +1011,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
      </button>
     ` : ''}
     ${!isPastDay && pendingForContext.length > 0 ? `
-     <button type="button" class="btn light" data-action="calDayMenuFitReschedule" data-date="${d}">
+     <button type="button" class="btn light" data-action="calDayMenuFitReschedule" data-date="${d}" ${activeStudent?`data-student="${safeAttr(activeStudent)}"`:''}>
       ↺ Encaixar aula a reagendar (${pendingForContext.length})
      </button>
     ` : ''}
@@ -1024,6 +1090,67 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    </div>
   `);
  }
+ function openStudentScheduleModal(date, studentId){
+  const targetDate=date||today();
+  const stId=studentId||state.studentId||state.studentProfile?.id||null;
+  const profile=(state.studentProfile&&state.studentProfile.id===stId)?state.studentProfile:null;
+  const stName=profile?.name||db.students?.find(s=>s.id===stId)?.full_name||'Aluno';
+  const allLessons=profile
+   ? (profile.contracts||[]).flatMap(c=>(c.lessons||[]).map(l=>({...l,lesson_number:l.number,contract:c,contract_id:c.id,student_id:stId,student_name:stName,teacher_id:l.teacher_id||c.teacher_id})))
+   : (data().lessons||[]).filter(l=>l.student_id===stId||l.student2_id===stId);
+  const pending=allLessons.filter(l=>l.status==='needs_reschedule').sort((a,b)=>(a.number||a.lesson_number||0)-(b.number||b.lesson_number||0));
+  const movable=allLessons.filter(l=>['scheduled','reserved'].includes(l.status)&&l.date>=today()&&l.date!==targetDate).sort((a,b)=>(a.date||'').localeCompare(b.date||'')).slice(0,8);
+  const teacherId=profile?.teacher_id||profile?.contracts?.find(c=>c.status==='signed')?.teacher_id||selectedTeacher();
+  const dObj=parse(targetDate);
+  const dayLabel=`${weekNames[dObj.getDay()]}, ${dateBR(targetDate)}`;
+  showModal(`
+   <div class="eyebrow">Agendar aula · ${safe(stName)}</div>
+   <h2>${safe(dayLabel)}</h2>
+   <p class="modal-intro">Encaixe uma aula pendente de reagendamento, mova uma aula futura para esta data ou abra um horário avulso do professor.</p>
+   ${pending.length?`
+    <div class="cc-day-menu-section" style="margin-bottom:16px;">
+     <h3 style="font-size:14px;font-weight:700;margin-bottom:8px;color:var(--text-color);">Aulas pendentes de reagendamento (${pending.length})</h3>
+     <div class="cc-day-menu-items">
+      ${pending.map(l=>`
+       <div class="cc-day-menu-item">
+        <div class="cc-day-menu-item-info">
+         <strong>Aula #${Number(l.lesson_number||l.number||0)}</strong>
+         <small>Data original: ${l.date?dateBR(l.date):'Sem data'} · ${safe(l.contract?.course||'Aulas')} · ${Number(l.duration||60)} min</small>
+        </div>
+        <div class="cc-day-menu-item-actions">
+         <button type="button" class="btn mini" data-action="calFitRescheduleLesson" data-id="${safeAttr(l.id)}" data-date="${safeAttr(targetDate)}">Encaixar nesta data</button>
+        </div>
+       </div>
+      `).join('')}
+     </div>
+    </div>
+   `:'<div class="inline-note" style="margin-bottom:14px;">Este aluno não possui aulas pendentes na fila de reagendamento.</div>'}
+   ${movable.length?`
+    <div class="cc-day-menu-section" style="margin-bottom:16px;">
+     <h3 style="font-size:14px;font-weight:700;margin-bottom:8px;color:var(--text-color);">Ou mover uma próxima aula para ${dateBR(targetDate)}</h3>
+     <div class="cc-day-menu-items">
+      ${movable.map(l=>`
+       <div class="cc-day-menu-item">
+        <div class="cc-day-menu-item-info">
+         <strong>Aula #${Number(l.lesson_number||l.number||0)} · ${dateBR(l.date)} ${l.time?niceTime(l.time):''}</strong>
+         <small>${safe(l.contract?.course||'Aulas')} · ${Number(l.duration||60)} min</small>
+        </div>
+        <div class="cc-day-menu-item-actions">
+         <button type="button" class="btn mini light" data-action="calFitRescheduleLesson" data-id="${safeAttr(l.id)}" data-date="${safeAttr(targetDate)}">Reagendar para cá</button>
+        </div>
+       </div>
+      `).join('')}
+     </div>
+    </div>
+   `:''}
+   <div class="cc-day-menu-actions" style="margin-top:12px;">
+    <button type="button" class="btn light" data-action="calDayMenuNewOneOff" data-date="${safeAttr(targetDate)}" data-teacher="${safeAttr(teacherId||'')}">＋ Abrir horário avulso neste dia</button>
+   </div>
+   <div class="form-footer" style="margin-top:16px;">
+    <button type="button" class="btn ghost" data-action="close">Fechar</button>
+   </div>
+  `);
+ }
  function lessonById(id){return data().lessons.find(l=>l.id===id)||state.studentProfile?.contracts?.flatMap(c=>(c.lessons||[]).map(l=>({...l,lesson_number:l.number,student_name:c.kind==='dupla'?(c.student_name||state.studentProfile.name):state.studentProfile.name,contract_id:c.id,total:c.total}))).find(l=>l.id===id);}
  function scheduleForContract(contract){
   const linkedStudent=db.students?.find(st=>st.id===contract?.student_id);
@@ -1032,19 +1159,38 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    .sort((a,b)=>a.weekday-b.weekday||niceTime(a.time).localeCompare(niceTime(b.time)));
   return slots.map(x=>({day:x.weekday,time:niceTime(x.time),duration:x.duration}));
  }
- async function openStudent(id,show=true){
+ function getProfileTab(){
+  const raw=state.profileMainTab||'sobre';
+  if(raw==='contratos'&&teacherMode())return 'sobre';
+  return ['sobre','contratos','calendario','reports'].includes(raw)?raw:'sobre';
+ }
+ function setProfileTab(tab){
+  const valid=['sobre','contratos','calendario','reports'].includes(tab)?tab:'sobre';
+  state.profileMainTab=(valid==='contratos'&&teacherMode())?'sobre':valid;
+ }
+ async function openStudent(id,show=true,opts={}){
   if(!id)throw new Error('Aluno não identificado.');
   if(!state.snapshot||state.snapshotSchool!==school())await load();
+  const changedStudent=state.studentId!==id;
+  if(changedStudent){
+   state.studentLessonsTab='future';
+   if(opts?.tab)setProfileTab(opts.tab);
+   else if(show)setProfileTab('sobre');
+   if(v9&&v9.clearSelection)v9.clearSelection();
+  }else if(opts?.tab){
+   setProfileTab(opts.tab);
+  }
   const [profile, reports] = await Promise.all([
    call('calendar_student_profile',{p_school:school(),p_student:id}),
    call('student_reports_list',{p_school:school(),p_student:id}).catch(()=>[])
   ]);
-  const freshEntry=show||state.studentId!==id||(typeof document!=='undefined'&&!document.querySelector('.cal-profile-page'));
-  if(state.studentId!==id)state.studentLessonsTab='future';
-  if(freshEntry){state.profileContractsAccordionOpen=false;state.profileScheduleAccordionOpen=false;}
   state.studentId=id;
   state.studentProfile=profile;
   state.studentReports=Array.isArray(reports)?reports:[];
+  // D82: pré-carregar resumos anuais de todos os anos cobertos pelos contratos e aulas do aluno
+  if(v9&&v9.ensureStudentYearsLoaded){
+   await v9.ensureStudentYearsLoaded(profile).catch(()=>{});
+  }
   if(show){if(teacherMode()){state.page='student-profile';renderCalendar();}else{ui.studentReturnPage=ui.page;ui.studentId=id;ui.page='student-profile';render();}}
   return profile;
  }
@@ -1087,49 +1233,85 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const doneBefore=contracts.reduce((n,c)=>n+Number(c.lessons_done_before??c.terms?.ongoing?.lessons_done_before??c.terms?.lessons_done_before??0),0);
   const basic=admin&&adminSections?.registration?adminSections.registration:`<section class="panel cal-section cal-profile-registration"><div class="panel-head"><h2>Dados cadastrais</h2></div><div class="profile-grid"><div class="detail-item"><span>Nome</span><strong>${safe(profile.name)}</strong></div><div class="detail-item"><span>Professor responsável</span><strong>${safe(teacherName(topTeacher))}</strong></div><div class="detail-item"><span>Telefone</span><strong>${safe(profile.phone||'—')}</strong></div><div class="detail-item"><span>E-mail</span><strong>${safe(profile.email||'—')}</strong></div></div></section>`;
   const contractCards=admin&&adminSections?.contracts?adminSections.contracts:contracts.map(c=>`<div class="cal-lesson-row"><div class="cal-lesson-main"><strong>${safe(c.course||'Aulas')} · ${safe(c.package||'Pacote')}${c.kind==='dupla'?`<span class="pill pill-signed" style="margin-left:6px">Dupla${c.partner_name?` com ${safe(c.partner_name)}`:''}</span>`:''}</strong><small>${safe(c.teacher_name||teacherName(c.teacher_id))} · ${c.start?dateBR(c.start):'—'} a ${c.contract_end?dateBR(c.contract_end):'—'} · ${safe(c.status)}</small></div></div>`).join('')||'<p class="muted">Sem matrículas vinculadas.</p>';
-  const accordion=(title,subtitle,content,icon,isOpen=false)=>`<details class="panel cal-profile-accordion"${isOpen?' open':''}><summary class="cal-profile-accordion-toggle"><span class="cal-profile-accordion-icon">${navIcon(icon)}</span><span class="cal-profile-accordion-title"><strong>${title}</strong><small>${subtitle}</small></span><span class="cal-profile-accordion-chevron" aria-hidden="true"></span></summary><div class="cal-profile-accordion-content">${content}</div></details>`;
-  const profileMetricsHtml=`<div class="cal-profile-metrics"><div><strong>${total}</strong><span>Aulas contratadas</span></div>${doneBefore>0?`<div><strong>${doneBefore}</strong><span>Antes da implantação</span></div>`:''}<div><strong>${completed.length}</strong><span>${doneBefore>0?'Realizadas no sistema':'Realizadas'}</span></div><div><strong>${future.length}</strong><span>Futuras</span></div><div><strong>${pending.length}</strong><span>A reagendar</span></div></div>`;
-  const profileCalTab=state.profileCalTab||'month';
-  const profileCalDate=state.profileCalDate||today();
-  const profileCalHtml=v9&&v9.studentProfileCalendarView?v9.studentProfileCalendarView(profile,profileCalTab,profileCalDate):'';
-  const reportTabHtml=classReport?classReport.renderStudentProfileReportTab(profile.id,school(),state.studentReports||[],{
-   period:state.reportFilterPeriod||'all',
-   onlyHomework:!!state.reportOnlyHomework,
-   onlyUnrecorded:!!state.reportOnlyUnrecorded,
-   sortDir:state.reportSortDir||'desc'
-  }):'';
-  const homeworkTabHtml=classReport?classReport.renderStudentProfileHomeworkTab(state.studentReports||[]):'';
-  const scheduleCards=`<div class="cc-profile-cal-container">
-   <div class="cc-profile-tab-bar">
-    <div class="cc-segmented" role="tablist">
-     <button type="button" class="cc-seg-btn ${profileCalTab==='month'?'active':''}" data-action="calProfileCalTab" data-tab="month">Mês</button>
-     <button type="button" class="cc-seg-btn ${profileCalTab==='year'?'active':''}" data-action="calProfileCalTab" data-tab="year">Ano</button>
-     <button type="button" class="cc-seg-btn ${profileCalTab==='report'?'active':''}" data-action="calProfileCalTab" data-tab="report">Class Report</button>
-     <button type="button" class="cc-seg-btn ${profileCalTab==='homework'?'active':''}" data-action="calProfileCalTab" data-tab="homework">Lição de casa</button>
-     <button type="button" class="cc-seg-btn ${profileCalTab==='list'?'active':''}" data-action="calProfileCalTab" data-tab="list">Lista</button>
-    </div>
-    ${profileCalTab==='month'?`
-     <div class="actions" style="display:flex;gap:4px;align-items:center;">
-      <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="prev" title="Mês anterior">‹</button>
-      <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="today" title="Hoje">Hoje</button>
-      <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="next" title="Próximo mês">›</button>
-      <strong style="margin-left:6px;font-size:14px;color:var(--cc-text);">${safe(monthLabel(profileCalDate))}</strong>
-     </div>
-    `:''}
-   </div>
-   ${profileCalTab==='report'?reportTabHtml:(profileCalTab==='homework'?homeworkTabHtml:(profileCalTab==='list'?'':profileCalHtml))}
-  </div>
-  <div class="cal-profile-list-view" style="${profileCalTab==='list'?'':'display:none;'}">
-   <section class="cal-profile-subsection"><div class="panel-head"><h2>Horários semanais atuais</h2>${contracts.some(c=>c.status==='signed')?control('calEditStudentSlots','Alterar professor e horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}</div><div class="cal-student-slots">${slotTags||'<span class="muted">Não há horário fixo associado nesta matrícula.</span>'}</div>${tempBanner}${planned?`<p class="form-note">${planned} aula(s) anterior(es) sem registro de realização.</p>`:''}</section>
-   <section class="cal-profile-subsection cal-lessons-tabs-section"><div class="cal-lessons-tabs" role="tablist"><button type="button" class="cal-lessons-tab ${(state.studentLessonsTab||'future')==='future'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="future">Próximas aulas <span class="cal-count">${future.length}</span></button><button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='past'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="past">Datas passadas <span class="cal-count">${past.length}</span></button>${pending.length?`<button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='pending'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="pending">Para reagendar <span class="cal-count">${pending.length}</span></button>`:''}</div><div data-lessons-tab-panel="future" style="display:${(state.studentLessonsTab||'future')==='future'?'block':'none'}"><div class="panel-head"><h2>Próximas aulas <span class="cal-count">${future.length}</span></h2></div>${allLessonRows(future)}</div><div data-lessons-tab-panel="past" style="display:${state.studentLessonsTab==='past'?'block':'none'}"><div class="panel-head"><h2>Datas passadas · Histórico de aulas e presenças <span class="cal-count">${past.length}</span></h2></div>${doneBefore>0?`<p class="form-note" style="margin-bottom:12px">Este aluno possui ${doneBefore} aula(s) realizadas antes do início no sistema. O histórico abaixo exibe apenas as aulas registradas no Campanella.</p>`:''}${allLessonRows(past)}</div>${pending.length?`<div data-lessons-tab-panel="pending" style="display:${state.studentLessonsTab==='pending'?'block':'none'}"><div class="panel-head"><h2>Aulas para reagendar <span class="cal-count">${pending.length}</span></h2></div>${allLessonRows(pending)}</div>`:''}</section>
-  </div>`;
+  const profileMetricsHtml=`<div class="cal-profile-metrics"><div><strong>${total}</strong><span>Aulas contratadas</span></div>${doneBefore>0?`<div><strong>${doneBefore}</strong><span>Antes da implantação</span></div>`:''}<div><strong>${completed.length}</strong><span>${doneBefore>0?'Realizadas no sistema':'Realizadas'}</span></div><div><strong>${future.length}</strong><span>Futuras</span></div><button type="button" class="cal-profile-metric-btn ${pending.length?'is-warn':''}" data-action="calProfileOpenPending" title="Ver aulas a reagendar"><strong>${pending.length}</strong><span>A reagendar</span></button></div>`;
 
+  // D92: Abas principais do perfil do aluno
+  const activeTab=admin?(state.profileMainTab||'sobre'):(state.profileMainTab==='contratos'?'sobre':(state.profileMainTab||'sobre'));
+  const contractCount=adminSections?.contractCount??contracts.length;
+  const reportsList=state.studentReports||[];
+  const reportsFilledCount=reportsList.filter(r=>r.has_report).length;
+  const hwCount=reportsList.filter(r=>r.homework&&String(r.homework).trim()).length;
+
+  const tabsNav=`<nav class="cal-profile-tabs" role="tablist" aria-label="Seções do perfil do aluno">
+   <button type="button" role="tab" aria-selected="${activeTab==='sobre'}" class="cal-profile-tab ${activeTab==='sobre'?'is-active':''}" data-action="calProfileMainTab" data-tab="sobre">${navIcon('profile')} <span>Sobre</span></button>
+   ${admin?`<button type="button" role="tab" aria-selected="${activeTab==='contratos'}" class="cal-profile-tab ${activeTab==='contratos'?'is-active':''}" data-action="calProfileMainTab" data-tab="contratos">${navIcon('school')} <span>Contratos e matrículas</span> <span class="cal-tab-badge">${contractCount}</span></button>`:''}
+   <button type="button" role="tab" aria-selected="${activeTab==='calendario'}" class="cal-profile-tab ${activeTab==='calendario'?'is-active':''}" data-action="calProfileMainTab" data-tab="calendario">${navIcon('calendar')} <span>Calendário</span> <span class="cal-tab-badge">${future.length}</span></button>
+   <button type="button" role="tab" aria-selected="${activeTab==='reports'}" class="cal-profile-tab ${activeTab==='reports'?'is-active':''}" data-action="calProfileMainTab" data-tab="reports">${navIcon('list')} <span>Class Report</span> <span class="cal-tab-badge">${reportsFilledCount}</span></button>
+  </nav>`;
+
+  const weeklySlotsSection=`<section class="panel cal-section cal-profile-subsection"><div class="panel-head"><h2>Horários semanais atuais</h2>${contracts.some(c=>c.status==='signed')?control('calEditStudentSlots','Alterar professor e horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}</div><div class="cal-student-slots">${slotTags||'<span class="muted">Não há horário fixo associado nesta matrícula.</span>'}</div>${tempBanner}${planned?`<p class="form-note">${planned} aula(s) anterior(es) sem registro de realização.</p>`:''}</section>`;
+
+  let tabContent='';
+  if(activeTab==='sobre'){
+   const activeContract=contracts.find(c=>c.status==='signed')||contracts[0];
+   const quickSummary=activeContract?`<section class="panel cal-section"><div class="panel-head"><h2>Resumo da matrícula atual</h2><button type="button" class="btn mini light" data-action="calProfileMainTab" data-tab="calendario">Abrir calendário →</button></div><div class="profile-grid"><div class="detail-item"><span>Curso / Pacote</span><strong>${safe(activeContract.course||'Aulas')} · ${safe(activeContract.package||'Pacote')}</strong></div><div class="detail-item"><span>Vigência</span><strong>${activeContract.start?dateBR(activeContract.start):'—'} a ${activeContract.contract_end?dateBR(activeContract.contract_end):'—'}</strong></div><div class="detail-item"><span>Modalidade</span><strong>${activeContract.kind==='dupla'?`Dupla${activeContract.partner_name?` com ${safe(activeContract.partner_name)}`:''}`:'Individual'}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(activeContract.teacher_name||teacherName(activeContract.teacher_id))}</strong></div></div></section>`:'';
+   tabContent=`${basic}${weeklySlotsSection}${quickSummary}`;
+  }else if(activeTab==='contratos'&&admin){
+   tabContent=`<section class="panel cal-section"><div class="panel-head"><h2>Contratos e matrículas <span class="cal-count">${contractCount}</span></h2></div>${contractCards}</section>`;
+  }else if(activeTab==='calendario'){
+   const profileCalTab=['year','month','list'].includes(state.profileCalTab)?state.profileCalTab:'year';
+   const profileCalDate=state.profileCalDate||today();
+   const profileCalHtml=v9&&v9.studentProfileCalendarView?v9.studentProfileCalendarView(profile,profileCalTab,profileCalDate):'';
+   const listHtml=`<div class="cal-profile-list-view">
+    ${weeklySlotsSection}
+    <section class="panel cal-section cal-lessons-tabs-section"><div class="cal-lessons-tabs" role="tablist"><button type="button" class="cal-lessons-tab ${(state.studentLessonsTab||'future')==='future'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="future">Próximas aulas <span class="cal-count">${future.length}</span></button><button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='past'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="past">Datas passadas <span class="cal-count">${past.length}</span></button>${pending.length?`<button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='pending'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="pending">Para reagendar <span class="cal-count">${pending.length}</span></button>`:''}</div><div data-lessons-tab-panel="future" style="display:${(state.studentLessonsTab||'future')==='future'?'block':'none'}"><div class="panel-head"><h2>Próximas aulas <span class="cal-count">${future.length}</span></h2></div>${allLessonRows(future)}</div><div data-lessons-tab-panel="past" style="display:${state.studentLessonsTab==='past'?'block':'none'}"><div class="panel-head"><h2>Datas passadas · Histórico de aulas e presenças <span class="cal-count">${past.length}</span></h2></div>${doneBefore>0?`<p class="form-note" style="margin-bottom:12px">Este aluno possui ${doneBefore} aula(s) realizadas antes do início no sistema. O histórico abaixo exibe apenas as aulas registradas no Campanella.</p>`:''}${allLessonRows(past)}</div>${pending.length?`<div data-lessons-tab-panel="pending" style="display:${state.studentLessonsTab==='pending'?'block':'none'}"><div class="panel-head"><h2>Aulas para reagendar <span class="cal-count">${pending.length}</span></h2></div>${allLessonRows(pending)}</div>`:''}</section>
+   </div>`;
+   tabContent=`<section class="panel cal-section cc-profile-cal-panel">
+    <div class="cc-profile-cal-container">
+     <div class="cc-profile-tab-bar">
+      <div class="cc-segmented" role="tablist">
+       <button type="button" class="cc-seg-btn ${profileCalTab==='year'?'active':''}" data-action="calProfileCalTab" data-tab="year">Ano</button>
+       <button type="button" class="cc-seg-btn ${profileCalTab==='month'?'active':''}" data-action="calProfileCalTab" data-tab="month">Mês</button>
+       <button type="button" class="cc-seg-btn ${profileCalTab==='list'?'active':''}" data-action="calProfileCalTab" data-tab="list">Lista</button>
+      </div>
+      <div class="actions" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+       ${profileCalTab==='month'?`
+        <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="prev" title="Mês anterior">‹</button>
+        <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="today" title="Hoje">Hoje</button>
+        <button type="button" class="btn mini ghost" data-action="calProfileCalNav" data-dir="next" title="Próximo mês">›</button>
+        <strong style="margin-left:4px;font-size:14px;color:var(--cc-text);">${safe(monthLabel(profileCalDate))}</strong>
+       `:''}
+       ${contracts.some(c=>c.status==='signed')?control('calEditStudentSlots','Alterar horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}
+       <button type="button" class="btn mini light" data-action="calNewStudentPause" data-student="${safeAttr(profile.id)}" data-date="${safeAttr(today())}">⏸ Pausar aluno</button>
+      </div>
+     </div>
+     ${profileCalTab==='list'?listHtml:profileCalHtml}
+    </div>
+   </section>`;
+  }else if(activeTab==='reports'){
+   const reportSubtab=state.profileReportSubtab||'diary';
+   const reportTabHtml=classReport?classReport.renderStudentProfileReportTab(profile.id,school(),reportsList,{
+    period:state.reportFilterPeriod||'all',
+    onlyHomework:!!state.reportOnlyHomework,
+    onlyUnrecorded:!!state.reportOnlyUnrecorded,
+    sortDir:state.reportSortDir||'desc'
+   }):'';
+   const homeworkTabHtml=classReport?classReport.renderStudentProfileHomeworkTab(reportsList):'';
+   tabContent=`<section class="panel cal-section">
+    <div class="cal-profile-subtabs" role="tablist">
+     <button type="button" role="tab" aria-selected="${reportSubtab==='diary'}" class="cc-seg-btn ${reportSubtab==='diary'?'active':''}" data-action="calProfileReportSubtab" data-subtab="diary">Diário de Classe <span class="cal-count">${reportsList.length}</span></button>
+     <button type="button" role="tab" aria-selected="${reportSubtab==='homework'}" class="cc-seg-btn ${reportSubtab==='homework'?'active':''}" data-action="calProfileReportSubtab" data-subtab="homework">Lição de casa <span class="cal-count">${hwCount}</span></button>
+    </div>
+    ${reportSubtab==='homework'?homeworkTabHtml:reportTabHtml}
+   </section>`;
+  }
 
   return `<div class="cal-profile-page"><header class="page-head cal-profile-head"><div><button type="button" class="btn mini ghost" data-action="${admin?'studentProfileBack':'calStudentBack'}">${navIcon('arrow')} Voltar</button><p class="eyebrow">Perfil do aluno</p><h1>${safe(profile.name)}</h1></div><div class="cal-profile-contact"><button type="button" class="btn light" data-action="calOpenStudentPortalModal" data-id="${safeAttr(profile.id)}" data-name="${safeAttr(profile.name||'')}">🔗 Link do aluno</button>${wa?`<a class="btn light" href="${safeAttr(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''}${phone?`<a class="btn ghost" href="tel:${safeAttr(phone)}">Ligar</a>`:''}${profile.email?`<a class="btn ghost" href="mailto:${safeAttr(profile.email)}">E-mail</a>`:''}</div></header>
-  ${basic}
   ${profileMetricsHtml}
-  ${accordion('Contratos e Matrículas',`${adminSections?.contractCount??contracts.length} matrícula(s) vinculada(s)`,contractCards,'school',!!state.profileContractsAccordionOpen)}
-  ${accordion('Aulas e Horários',`${total} aula(s) contratada(s) · ${future.length} futura(s)`,scheduleCards,'calendar',!!state.profileScheduleAccordionOpen)}
+  ${tabsNav}
+  <div class="cal-profile-tab-panel" data-active-tab="${safeAttr(activeTab)}">
+   ${tabContent}
+  </div>
   </div>`;
  }
  async function studentDetail(id){
@@ -1245,16 +1427,31 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    closeModal();
    return openStudent(id,true);
   }
+  if(name==='calProfileMainTab'){
+   setProfileTab(element.dataset.tab||'sobre');
+   if(v9&&v9.clearSelection)v9.clearSelection();
+   return renderCalendar();
+  }
+  if(name==='calProfileReportSubtab'){
+   state.profileReportSubtab=element.dataset.subtab||'diary';
+   return renderCalendar();
+  }
+  if(name==='calProfileOpenPending'){
+   setProfileTab('calendario');
+   state.profileCalTab='list';
+   state.studentLessonsTab='pending';
+   return renderCalendar();
+  }
   if(name==='calProfileCalTab'){
    state.profileCalTab=element.dataset.tab;
-   state.profileScheduleAccordionOpen=true;
+   if(v9&&v9.clearSelection)v9.clearSelection();
    return renderCalendar();
   }
   if(name==='calOpenClassReport'||name==='ccOpenReportRow'){
    if(event)event.stopPropagation();
-   const id=element.dataset.id;
+   const lessonId=element.dataset.id;
    closeModal();
-   return classReport.openDrawer(id,{onSaved:()=>reload()});
+   return classReport.openDrawer(lessonId,{onSaved:()=>reload()});
   }
   if(name==='calOpenStudentPortalModal'){
    const stId=element.dataset.id||id||state.studentProfile?.id;
@@ -1268,42 +1465,47 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   }
   if(name==='ccChangeReportFilter'){
    state.reportFilterPeriod=element.value;
-   state.profileScheduleAccordionOpen=true;
    return renderCalendar();
   }
   if(name==='ccToggleReportHomework'){
    state.reportOnlyHomework=!!element.checked;
-   state.profileScheduleAccordionOpen=true;
    return renderCalendar();
   }
   if(name==='ccToggleReportUnrecorded'){
    state.reportOnlyUnrecorded=!!element.checked;
-   state.profileScheduleAccordionOpen=true;
    return renderCalendar();
   }
   if(name==='ccToggleSortDir'){
    state.reportSortDir=state.reportSortDir==='asc'?'desc':'asc';
-   state.profileScheduleAccordionOpen=true;
    return renderCalendar();
   }
   if(name==='calProfileCalNav'){
    const dir=element.dataset.dir;
+   const cur=state.profileCalDate||today();
    if(dir==='today')state.profileCalDate=today();
-   else if(dir==='prev')state.profileCalDate=monthShift(state.profileCalDate||today(),-1);
-   else if(dir==='next')state.profileCalDate=monthShift(state.profileCalDate||today(),1);
-   state.profileScheduleAccordionOpen=true;
+   else if(dir==='prev')state.profileCalDate=monthShift(cur,-1);
+   else if(dir==='next')state.profileCalDate=monthShift(cur,1);
+   else if(dir==='prevYear'||dir==='prev12')state.profileCalDate=monthShift(cur,-12);
+   else if(dir==='nextYear'||dir==='next12')state.profileCalDate=monthShift(cur,12);
+   else if(dir==='prev6')state.profileCalDate=monthShift(cur,-6);
+   else if(dir==='next6')state.profileCalDate=monthShift(cur,6);
+   if(v9&&v9.ensureYearLoaded){
+    const yr=Number(String(state.profileCalDate||today()).slice(0,4));
+    await v9.ensureYearLoaded(yr).catch(()=>{});
+    await v9.ensureYearLoaded(yr+1).catch(()=>{});
+   }
    return renderCalendar();
   }
   if(name==='calProfileCalSelectMonth'){
    state.profileCalTab='month';
    state.profileCalDate=element.dataset.month;
-   state.profileScheduleAccordionOpen=true;
+   if(v9&&v9.clearSelection)v9.clearSelection();
    return renderCalendar();
   }
   if(name==='calProfileCalSelectDay'){
    state.profileCalTab='month';
    state.profileCalDate=element.dataset.date;
-   state.profileScheduleAccordionOpen=true;
+   if(v9&&v9.clearSelection)v9.clearSelection();
    return renderCalendar();
   }
   if(name.startsWith('calV9')&&v9){
@@ -1314,7 +1516,16 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(name==='calAdoptLegacyOpen')return legacyAdoptionModal(id);
   if(name==='calSwitchInviteAccount'){await sb.auth.signOut();return inviteLanding(state.inviteToken,null);}
   if(name==='calTeacherHome')return reload();
-  if(name==='calTeacherPage'){state.page=element.dataset.page||'agenda';state.studentProfile=null;state.studentId=null;if(state.page==='slots'&&!teacherMode()&&state.teacher==='all'){state.teacher=data().teachers.find(t=>t.active)?.id||'all';}if(state.page==='blocks')await loadHistoricalBlocks();return renderCalendar();}
+  if(name==='calTeacherPage'){
+   state.page=element.dataset.page||'agenda';
+   state.studentProfile=null;state.studentId=null;
+   // D87: na aba Horários, usa state.slotsTeacher sem poluir o filtro global state.teacher da Agenda
+   if(state.page==='slots'&&!teacherMode()&&!state.slotsTeacher){
+    state.slotsTeacher=(state.teacher&&state.teacher!=='all')?state.teacher:(data().teachers.find(t=>t.active)?.id||'all');
+   }
+   if(state.page==='blocks')await loadHistoricalBlocks();
+   return renderCalendar();
+  }
   if(name==='calStudentLessonsTab'){const tab=element.dataset.tab||'future';state.studentLessonsTab=tab;const root=element.closest?.('.cal-lessons-tabs-section');if(root){root.querySelectorAll('[data-action="calStudentLessonsTab"]').forEach(b=>b.classList.toggle('is-active',b.dataset.tab===tab));root.querySelectorAll('[data-lessons-tab-panel]').forEach(p=>{p.style.display=p.dataset.lessonsTabPanel===tab?'block':'none';});}return;}
   if(name==='calTeacherSettingsTab'){state.settingsTab=element.dataset.tab||'profile';return renderCalendar();}
   if(name==='calSendPasswordRecovery'){const email=ui.user?.email;if(!email)throw new Error('E-mail de acesso indisponível');const url=new URL(location.href);url.hash='';url.search='?recuperar=1';const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:url.toString()});if(error)throw error;toast('Enviamos as instruções para o e-mail cadastrado.');return;}
@@ -1394,8 +1605,21 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    toast('Pausa cancelada com sucesso. Aulas mantidas no fim do cronograma.');
    return reload();
   }
-  if(name==='calNewStudentPause')return newStudentPauseModal(element.dataset.student||null, element.dataset.date||null);
-  if(name==='calDayMenu'||name==='calOpenDayMenu')return openDayMenu(element.dataset.date);
+  if(name==='calNewStudentPause'){
+   return newStudentPauseModal(element.dataset.student||null, element.dataset.date||null, {
+    toDate: element.dataset.to||null,
+    teacherId: element.dataset.teacher||undefined
+   });
+  }
+  if(name==='calStudentScheduleAt'){
+   return openStudentScheduleModal(element.dataset.date||today(), element.dataset.student||state.studentId||null);
+  }
+  if(name==='calDayMenu'||name==='calOpenDayMenu'){
+   return openDayMenu(element.dataset.date,{
+    teacherId: element.dataset.teacher||undefined,
+    studentId: element.dataset.student||undefined
+   });
+  }
   if(name==='calDayMenuViewDay'){
    const targetDate=element.dataset.date||state.selected||today();
    closeModal();
@@ -1409,14 +1633,19 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    await ensureRangeLoaded(targetDate,targetDate);
    return renderCalendar();
   }
-  if(name==='calDayMenuFitReschedule')return openFitRescheduleModal(element.dataset.date||today());
-  if(name==='calFitRescheduleLesson')return reschedule(id,element.dataset.date||today());
-  if(name==='calDayMenuNewBlock')return newBlock(element.dataset.date||today(), element.dataset.date||today(), selectedTeacher());
-  if(name==='calDayMenuNewPause'){
-   const activeSt=state.studentId||(v9&&v9.getState?v9.getState().studentId:null);
-   return newStudentPauseModal(activeSt, element.dataset.date||today());
+  if(name==='calDayMenuFitReschedule'){
+   return openFitRescheduleModal(element.dataset.date||today(),{
+    teacherId: element.dataset.teacher||undefined,
+    studentId: element.dataset.student||undefined
+   });
   }
-  if(name==='calDayMenuNewOneOff')return newSlot({kind:'single',date:element.dataset.date||today()});
+  if(name==='calFitRescheduleLesson')return reschedule(id,element.dataset.date||today());
+  if(name==='calDayMenuNewBlock')return newBlock(element.dataset.date||today(), element.dataset.date||today(), element.dataset.teacher||selectedTeacher());
+  if(name==='calDayMenuNewPause'){
+   const activeSt=element.dataset.student||state.studentId||(v9&&v9.getState?v9.getState().studentId:null);
+   return newStudentPauseModal(activeSt, element.dataset.date||today(), { teacherId: element.dataset.teacher||undefined });
+  }
+  if(name==='calDayMenuNewOneOff')return newSlot({kind:'single',date:element.dataset.date||today(),teacher:element.dataset.teacher||undefined});
   if(name==='calInterview')return interviewDetail(id);
   if(name==='calOpenInterviewLead'){if(typeof openLead==='function')return openLead(id);return;}
   if(name==='calCompleteInterview'){if(!await window.campanellaConfirm('Confirmar que a entrevista com este lead foi realizada?','Concluir entrevista','Confirmar realização'))return;await call('calendar_complete_interview',{p_appointment:id});closeModal();toast('Entrevista marcada como realizada.');return reload();}
@@ -1472,11 +1701,32 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    await loadHistoricalBlocks();
    return renderCalendar();
   }
-  if(element.id==='calTeacherFilter'){state.teacher=element.value;return renderCalendar();}
+  if(element.id==='calTeacherFilter'){
+   // D87: separa o filtro da aba Horários do filtro global da Agenda
+   if(state.page==='slots')state.slotsTeacher=element.value;
+   else state.teacher=element.value;
+   return renderCalendar();
+  }
   if(element.id==='calV9TeacherFilter'){
    state.teacher=element.value;
    if(v9)return v9.action('calV9TeacherChange',element);
    return renderCalendar();
+  }
+  // D93: filtros do Class Report e interruptor do Portal do Aluno via change (sem data-action no select/checkbox)
+  if(element.id==='ccReportsPeriodFilter'){
+   state.reportFilterPeriod=element.value||'all';
+   return renderCalendar();
+  }
+  if(element.id==='ccReportsHomeworkFilter'){
+   state.reportOnlyHomework=!!element.checked;
+   return renderCalendar();
+  }
+  if(element.id==='ccReportsUnrecordedFilter'){
+   state.reportOnlyUnrecorded=!!element.checked;
+   return renderCalendar();
+  }
+  if(element.id==='splShowLessonCount'){
+   return studentPortal.handleAction('calPortalToggleCount',element);
   }
   if(element.form?.id==='calStudentPauseForm'){
    element.form.dataset.previewed='0';
@@ -1702,16 +1952,18 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
     const lessons=Array.isArray(impact?.lessons)?impact.lessons:[];
     const duoWarn=impact?.is_duo?`<div class="inline-note" style="margin-bottom:8px;background:#fef3c7;border-color:#f59e0b;color:#92400e;"><strong>👥 Atenção — matrícula em dupla${impact.partner_name?` (com ${safe(impact.partner_name)})`:''}:</strong> esta pausa afetará as aulas da dupla inteira.</div>`:'';
     const pastWarn=impact?.is_past_range?`<div class="inline-note" style="margin-bottom:8px;background:#e0f2fe;border-color:#38bdf8;color:#075985;"><strong>Período com início no passado:</strong> ${impact.past_skipped_count||0} aula(s) passada(s) no intervalo não serão alteradas. Apenas aulas futuras entram no impacto abaixo.</div>`:'';
+    const overflowReschedCount=impact?.effective_mode==='push'?lessons.filter(it=>it.outcome==='reschedule').length:0;
+    const endDateWarn=overflowReschedCount>0?`<div class="inline-note" style="margin-bottom:8px;background:#fef3c7;border-color:#f59e0b;color:#92400e;"><strong>Vigência preservada:</strong> ${overflowReschedCount} aula(s) ultrapassariam o término do contrato${impact.contract_end_date?` (${escapeDate(impact.contract_end_date)})`:''} e ficarão pendentes para reagendamento — a data de término do contrato não será alterada.</div>`:'';
     const modeDesc=impact?.effective_mode==='cancel'
      ? 'Contrato de <b>recorrência</b>: as aulas futuras do período serão <b>canceladas</b>.'
      : (impact?.effective_mode==='reschedule'
       ? 'Pacote fechado (modo <b>a reagendar</b>): as aulas futuras ficarão pendentes para reagendamento.'
-      : 'Pacote fechado (modo <b>empurrar</b>): as aulas futuras serão realocadas ao final do pacote.');
+      : 'Pacote fechado (modo <b>empurrar</b>): as aulas futuras serão realocadas dentro da vigência do contrato; o que ultrapassar o término fica pendente para reagendamento.');
     const listHtml=lessons.length
-     ? `<div class="table-wrap" style="max-height:200px;overflow-y:auto;margin-top:8px;"><table class="data-table"><thead><tr><th>Aula</th><th>Data atual</th><th>O que acontece</th></tr></thead><tbody>${lessons.map(it=>`<tr><td><b>#${safe(it.lesson_number)}</b></td><td>${escapeDate(it.old_date)} ${safe(it.old_time||'')}</td><td>${it.outcome==='cancel'?'Cancelada (recorrência)':it.outcome==='reschedule'?'Deixada a reagendar':`Empurrada para <strong>${escapeDate(it.new_date)} ${safe(it.new_time||'')}</strong>`}</td></tr>`).join('')}</tbody></table></div>`
+     ? `<div class="table-wrap" style="max-height:200px;overflow-y:auto;margin-top:8px;"><table class="data-table"><thead><tr><th>Aula</th><th>Data atual</th><th>O que acontece</th></tr></thead><tbody>${lessons.map(it=>`<tr><td><b>#${safe(it.lesson_number)}</b></td><td>${escapeDate(it.old_date)} ${safe(it.old_time||'')}</td><td>${it.outcome==='cancel'?'Cancelada (recorrência)':it.outcome==='reschedule'?(impact?.effective_mode==='push'?'Pendente para reagendamento (ultrapassa vigência)':'Deixada a reagendar'):`Empurrada para <strong>${escapeDate(it.new_date)} ${safe(it.new_time||'')}</strong>`}</td></tr>`).join('')}</tbody></table></div>`
      : `<p class="muted small" style="margin:6px 0 0 0;">Nenhuma aula futura agendada será alterada neste período.</p>`;
     if(box){
-     box.innerHTML=`<div class="cal-pause-preview" style="padding:12px;border:1px solid var(--cc-border,#cbd5e1);border-radius:8px;background:var(--bg-card,#f8fafc);">${duoWarn}${pastWarn}<div style="font-size:13px;"><strong>Prévia do impacto (${lessons.length} aula${lessons.length===1?'':'s'} futura${lessons.length===1?'':'s'}):</strong> ${modeDesc}</div>${listHtml}</div>`;
+     box.innerHTML=`<div class="cal-pause-preview" style="padding:12px;border:1px solid var(--cc-border,#cbd5e1);border-radius:8px;background:var(--bg-card,#f8fafc);">${duoWarn}${pastWarn}${endDateWarn}<div style="font-size:13px;"><strong>Prévia do impacto (${lessons.length} aula${lessons.length===1?'':'s'} futura${lessons.length===1?'':'s'}):</strong> ${modeDesc}</div>${listHtml}</div>`;
     }
     const btn=f.querySelector('#calPauseSubmitBtn');
     if(btn)btn.textContent='Confirmar pausa do aluno';
@@ -1734,7 +1986,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    const resched=Number(res?.reschedule_count||0);
    const canc=Number(res?.cancelled_count||0);
    const parts=[];
-   if(pushed>0)parts.push(`${pushed} empurrada(s) para o final do pacote`);
+   if(pushed>0)parts.push(`${pushed} empurrada(s) dentro da vigência do pacote`);
    if(resched>0)parts.push(`${resched} deixada(s) a reagendar`);
    if(canc>0)parts.push(`${canc} cancelada(s) (recorrência)`);
    const msg=parts.length
@@ -1761,7 +2013,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    monthView,
    action: (...args) => action(...args),
    renderCalendar: () => renderCalendar(),
-   openStudent: (id, show) => openStudent(id, show),
+   openStudent: (id, show, opts) => openStudent(id, show, opts),
    reschedule: (id, dt) => reschedule(id, dt),
    skipLesson: (id) => skipLesson(id),
    record: (id) => record(id),
@@ -1769,13 +2021,18 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    blockDetail: (id) => blockDetail(id),
    lessonDetail: (id) => lessonDetail(id),
    interviewDetail: (id) => interviewDetail(id),
-   openDayMenu: (date) => openDayMenu(date),
-   openFitRescheduleModal: (date) => openFitRescheduleModal(date),
-   newStudentPauseModal: (stId, dt) => newStudentPauseModal(stId, dt),
+   openDayMenu: (date, opts) => openDayMenu(date, opts),
+   openFitRescheduleModal: (date, opts) => openFitRescheduleModal(date, opts),
+   openPendingReschedulesModal: (opts) => openPendingReschedulesModal(opts),
+   openStudentScheduleModal: (date, stId) => openStudentScheduleModal(date, stId),
+   newStudentPauseModal: (stId, dt, opts) => newStudentPauseModal(stId, dt, opts),
    pauseDetail: (id) => pauseDetail(id),
    pausesFor: (dt, tc, st) => pausesFor(dt, tc, st),
    canCancelOrDeleteLesson: (l) => canCancelOrDeleteLesson(l),
    setStudentLessonsTab: (tab) => { state.studentLessonsTab = tab; },
+   getProfileTab,
+   setProfileTab,
+   getStudentProfileId: () => state.studentProfile?.id || null,
    getSelected: () => state.selected,
    setSelected: (d) => { state.selected = d; }
   }
@@ -1785,7 +2042,8 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   inviteLanding,getFormPicker,updateFormPicker,slotIdForSchedule,autoPreview,applyTerms,hasAccess,action,change,submit,refresh:reload,adminNav,
   getOnboardingSnapshot:()=>state.snapshot,studentSchedulePicker,studentSlotChoices,computeBulkSlotPlan,
   studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
-  openDayMenu,openFitRescheduleModal,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
+  openDayMenu,openFitRescheduleModal,openPendingReschedulesModal,openStudentScheduleModal,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
+  getProfileTab,setProfileTab,getStudentProfileId:()=>state.studentProfile?.id||null,
   getSelected:()=>state.selected,setSelected:(d)=>{state.selected=d;},
   dayView,weekView,monthView,selectedTeacher:()=>selectedTeacher(),v9,classReport,
   async updateTeacherProfile(name){const n=String(name||'').trim();if(n.length<2||n.length>120)throw new Error('Informe um nome válido.');await call('calendar_update_my_teacher_name',{p_school:school(),p_name:n});await load();}};

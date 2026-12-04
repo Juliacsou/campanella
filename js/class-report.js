@@ -733,17 +733,17 @@ export function createClassReport({ sb, ui, db, safe, safeAttr, dateBR, today, s
           <div class="cc-reports-filters">
             <label class="small">
               Período
-              <select id="ccReportsPeriodFilter" data-action="ccChangeReportFilter">
+              <select id="ccReportsPeriodFilter">
                 <option value="all" ${period === 'all' ? 'selected' : ''}>Todas as aulas</option>
                 <option value="last_30" ${period === 'last_30' ? 'selected' : ''}>Últimos 30 dias</option>
               </select>
             </label>
             <label class="cc-checkbox-filter small">
-              <input type="checkbox" id="ccReportsHomeworkFilter" data-action="ccToggleReportHomework" ${onlyHomework ? 'checked' : ''}>
+              <input type="checkbox" id="ccReportsHomeworkFilter" ${onlyHomework ? 'checked' : ''}>
               <span>Só com lição de casa</span>
             </label>
             <label class="cc-checkbox-filter small">
-              <input type="checkbox" id="ccReportsUnrecordedFilter" data-action="ccToggleReportUnrecorded" ${onlyUnrecorded ? 'checked' : ''}>
+              <input type="checkbox" id="ccReportsUnrecordedFilter" ${onlyUnrecorded ? 'checked' : ''}>
               <span>Sem registro</span>
             </label>
             <button type="button" class="btn mini ghost" data-action="ccToggleSortDir" title="Alternar ordenação por data">
