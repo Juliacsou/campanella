@@ -109,6 +109,7 @@
 /* Feature flag switcher banner */
 .cc-flag-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   background: var(--cc-primary-light);
@@ -118,7 +119,13 @@
   margin-bottom: 16px;
   font-size: 13px;
   color: var(--cc-text);
-  gap: 12px;
+  gap: 8px 12px;
+}
+html[data-theme="dark"] .cc-flag-bar,
+body.theme-dark .cc-flag-bar {
+  background: rgba(30, 58, 138, 0.36);
+  border-color: #60a5fa;
+  color: #f8fafc;
 }
 .cc-flag-bar button {
   white-space: nowrap;
@@ -2353,6 +2360,34 @@ body.theme-dark .cc-cc-day.is-multi-selected {
     font-size: 13px;
   }
 }
+
+/* v8.9.6 — Destaque visual ao abrir bloqueio via "Ver no calendário" */
+.cc-block-banner.is-highlighted,
+.cc-month-block-badge.is-highlighted {
+  outline: 2px solid var(--primary, #ea580c);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgba(234, 88, 12, 0.24);
+  font-weight: 700;
+  border-radius: 5px;
+}
+
+.cc-month-cell.is-block-highlighted {
+  box-shadow: inset 0 0 0 2px var(--primary, #ea580c);
+}
+
+html[data-theme="dark"] .cc-block-banner.is-highlighted,
+html[data-theme="dark"] .cc-month-block-badge.is-highlighted,
+body.theme-dark .cc-block-banner.is-highlighted,
+body.theme-dark .cc-month-block-badge.is-highlighted {
+  outline-color: #fb923c;
+  box-shadow: 0 0 0 4px rgba(251, 146, 60, 0.32);
+}
+
+html[data-theme="dark"] .cc-month-cell.is-block-highlighted,
+body.theme-dark .cc-month-cell.is-block-highlighted {
+  box-shadow: inset 0 0 0 2px #fb923c;
+}
+
 
 
 

@@ -1,7 +1,7 @@
-import { createClassReport } from './class-report.js?v=8.9.5';
+import { createClassReport } from './class-report.js?v=8.9.6';
 
 // Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.9.5 — Correções D79–D93, Perfil em Abas e Novo Calendário do Aluno
+// Versão 8.9.6 — Virada: Calendário Novo como padrão
 
 export function createCalendarV9({
   sb,
@@ -79,7 +79,8 @@ export function createCalendarV9({
     dragSelecting: false,
     dragAnchorDate: null,
     dragMoved: false,
-    suppressNextDateClick: false
+    suppressNextDateClick: false,
+    highlightedBlockId: null
   };
 
   const parse = (s) => new Date((s || today()) + 'T12:00:00');
@@ -448,7 +449,7 @@ export function createCalendarV9({
         return;
       }
 
-      if (readStorage('campanella:cal:v9') !== 'true') return;
+      if (readStorage('campanella:cal:v9') === 'false') return;
       if (!document.querySelector('.cc-container')) return;
 
       const activeEl = document.activeElement;
@@ -521,6 +522,7 @@ export function createCalendarV9({
   }
 
   async function setPeriod(dir) {
+    state.highlightedBlockId = null;
     if (dir === 'today') {
       state.selected = today();
     } else if (dir === 'prev') {
@@ -551,6 +553,10 @@ export function createCalendarV9({
       await ensureRangeForCurrentView();
       rerender();
     }
+  }
+
+  function setHighlightedBlock(blockId) {
+    state.highlightedBlockId = blockId || null;
   }
 
   async function setDate(dateStr) {
@@ -750,7 +756,7 @@ export function createCalendarV9({
   function renderFlagBanner() {
     return `
       <div class="cc-flag-bar">
-        <span>✨ <b>Novo Calendário V9 ativo</b> (Experimentando novo visual do Class Calendar).</span>
+        <span>📅 <b>Calendário novo</b> · Visão padrão (Dia, Semana, Mês e Ano).</span>
         <button type="button" class="btn mini light" data-action="calSwitchToClassic">Voltar ao calendário clássico</button>
       </div>
     `;
@@ -1220,7 +1226,7 @@ export function createCalendarV9({
               <div class="cc-week-allday-label">Dia todo</div>
               ${fullBlocks.map((bList) => `
                 <div class="cc-week-allday-cell">
-                  ${bList.map((b) => `<div class="cc-block-banner" data-action="calBlockDetail" data-id="${b.id}">${safe(b.reason)}</div>`).join('')}
+                  ${bList.map((b) => `<div class="cc-block-banner ${state.highlightedBlockId === b.id ? 'is-highlighted' : ''}" data-action="calBlockDetail" data-id="${b.id}" data-block-id="${safeAttr(b.id)}">${safe(b.reason)}</div>`).join('')}
                 </div>
               `).join('')}
             </div>
@@ -1279,7 +1285,7 @@ export function createCalendarV9({
                     if (sTime == null || eTime == null) return '';
                     const top = ((sTime - min) / totalMinutes) * 100;
                     const height = Math.max(3, ((eTime - sTime) / totalMinutes) * 100);
-                    return `<div class="cc-block-banner" style="position:absolute;top:${top}%;height:${height}%;left:2px;right:2px;z-index:3;" data-action="calBlockDetail" data-id="${b.id}">${safe(b.reason)}</div>`;
+                    return `<div class="cc-block-banner ${state.highlightedBlockId === b.id ? 'is-highlighted' : ''}" style="position:absolute;top:${top}%;height:${height}%;left:2px;right:2px;z-index:3;" data-action="calBlockDetail" data-id="${b.id}" data-block-id="${safeAttr(b.id)}">${safe(b.reason)}</div>`;
                   }).join('')}
 
                   <!-- Free Available Slots -->
@@ -1760,15 +1766,17 @@ export function createCalendarV9({
 
             const displayPills = lessons.slice(0, 3);
             const moreCount = lessons.length - displayPills.length;
+            const hlBlock = blocks.find((b) => b.id === state.highlightedBlockId) || blocks[0];
+            const isBlockHighlighted = !!(state.highlightedBlockId && blocks.some((b) => b.id === state.highlightedBlockId));
 
             return `
-              <div class="cc-month-cell ${isOther ? 'is-other-month' : ''} ${isChosen ? 'is-chosen' : ''} ${isMultiSelected ? 'is-multi-selected' : ''} ${isToday ? 'is-today' : ''} ${fullBlocked ? 'is-blocked' : ''}"
+              <div class="cc-month-cell ${isOther ? 'is-other-month' : ''} ${isChosen ? 'is-chosen' : ''} ${isMultiSelected ? 'is-multi-selected' : ''} ${isToday ? 'is-today' : ''} ${fullBlocked ? 'is-blocked' : ''} ${isBlockHighlighted ? 'is-block-highlighted' : ''}"
                    ${isStudentMode ? `data-student-cal-date="${d}" data-student-id="${safeAttr(state.studentId)}" data-student-context="agenda"` : `data-action="calV9MonthCellClick"`}
                    data-date="${d}">
                 <div class="cc-month-cell-header" ${isStudentMode ? '' : `data-action="calV9MonthCellClick" data-date="${d}"`}>
                   <span class="cc-day-num">${parse(d).getDate()}</span>
                   ${/* D90: Oculta botão "+" em dias bloqueados o dia todo */ !fullBlocked ? `<button type="button" class="cc-day-menu-btn" data-action="calV9OpenDayMenu" data-date="${d}" title="Ações do dia">+</button>` : ''}
-                  ${blocks.length ? `<span class="cc-month-block-badge" data-action="calBlockDetail" data-id="${blocks[0].id}" style="font-size:10px;color:var(--cc-block-text);font-weight:600;cursor:pointer;" title="${safe(blocks[0].reason)}">${safe(blocks[0].reason.length > 14 ? blocks[0].reason.slice(0, 13) + '…' : blocks[0].reason)}</span>` : ''}
+                  ${hlBlock ? `<span class="cc-month-block-badge ${isBlockHighlighted ? 'is-highlighted' : ''}" data-action="calBlockDetail" data-id="${hlBlock.id}" data-block-id="${safeAttr(hlBlock.id)}" style="font-size:10px;color:var(--cc-block-text);font-weight:600;cursor:pointer;" title="${safe(hlBlock.reason)}">${safe(hlBlock.reason.length > 14 ? hlBlock.reason.slice(0, 13) + '…' : hlBlock.reason)}</span>` : ''}
                 </div>
 
                 ${pauses.map((p) => `
@@ -2849,7 +2857,7 @@ export function createCalendarV9({
     }
     if (name === 'calSwitchToV9') {
       writeStorage('campanella:cal:v9', 'true');
-      toast('Novo calendário V9 ativado.');
+      toast('Calendário novo ativado.');
       rerender();
       return;
     }
@@ -2936,6 +2944,7 @@ export function createCalendarV9({
       setMode,
       setPeriod,
       setDate,
+      setHighlightedBlock,
       setStudentMode,
       clearStudentMode,
       clearSelection,
@@ -2960,6 +2969,7 @@ export function createCalendarV9({
     setMode,
     setPeriod,
     setDate,
+    setHighlightedBlock,
     setStudentMode,
     clearStudentMode,
     clearSelection,
@@ -2974,7 +2984,7 @@ export function createCalendarV9({
     openBatchStudentPauseModal,
     studentProfileCalendarView,
     getState: () => state,
-    isV9Enabled: () => readStorage('campanella:cal:v9') === 'true',
+    isV9Enabled: () => readStorage('campanella:cal:v9') !== 'false',
     classReport
   };
 }

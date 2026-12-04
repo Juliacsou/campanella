@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.5';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.5';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.5';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.5';
-import {createCalendar} from './calendar-v6.js?v=8.9.5';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.5';
-import {parseCSV,isoDate} from './csv.js?v=8.9.5';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.5';
-import {startStudentPortal} from './student-portal.js?v=8.9.5';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.5';
+import {TEMPLATES} from './templates.js?v=8.9.6';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.6';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.6';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.6';
+import {createCalendar} from './calendar-v6.js?v=8.9.6';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.6';
+import {parseCSV,isoDate} from './csv.js?v=8.9.6';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.6';
+import {startStudentPortal} from './student-portal.js?v=8.9.6';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.6';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -3997,7 +3997,7 @@ document.addEventListener('click',async e=>{
  if(action==='setThemeMode'){window.setThemeMode(x.dataset.mode);return;}
  if(action==='toggleNavGroup'){toggleNavGroup(x.dataset.group, e);return;}
  if(action==='toggleSidebar'){toggleSidebar();return;}
- if(!['calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','calProfileMainTab','calProfileCalTab','calProfileReportSubtab','calProfileCalNav','calStudentLessonsTab','ccToggleSortDir','calV9MonthCellClick','calV9ToggleMultiSelect','calV9ClearSelectedDates','calV9FilterSelectedWeekday','calV9ToggleLegend','calV9CloseLegend','calV9StudentBarClear','calV9StudentBarSameWeekday','calV9StudentBarViewDay','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
+ if(!['calSwitchToV9','calSwitchToClassic','calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','calProfileMainTab','calProfileCalTab','calProfileReportSubtab','calProfileCalNav','calStudentLessonsTab','ccToggleSortDir','calV9MonthCellClick','calV9ToggleMultiSelect','calV9ClearSelectedDates','calV9FilterSelectedWeekday','calV9ToggleLegend','calV9CloseLegend','calV9StudentBarClear','calV9StudentBarSameWeekday','calV9StudentBarViewDay','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
  try{
  if(action.startsWith('onb'))return await onboarding.action(action,x);
  if(action.startsWith('cal')||action.startsWith('cc'))return await calendar.action(action,x,e);
