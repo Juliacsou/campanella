@@ -1,11 +1,12 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.7';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.7';
-import {createClassReport} from './class-report.js?v=8.9.7';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.7';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.8';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.8';
+import {createClassReport} from './class-report.js?v=8.9.8';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.8';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
  let v9;
+ try{if(typeof localStorage!=='undefined')localStorage.removeItem('campanella:cal:v9');}catch(_){}
  const classReport = createClassReport({sb,ui,db,safe,safeAttr:(x)=>x==null?'':String(x).replace(/"/g,'&quot;'),dateBR,today,showModal,closeModal,toast,refresh,render,canAdmin,iconSvg});
  const studentPortal = createStudentPortalTeamController({sb,showModal,toast,school:()=>ui.schoolId});
  const weekNames=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
@@ -42,7 +43,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const navItems=[['agenda','calendar','Agenda'],['reschedules','restore','Reagendamentos'],['students','students','Alunos'],['slots','clock','Horários'],['blocks','lock','Bloqueios'],['settings','settings','Configurações']];
  const navIcon=(name)=>typeof iconSvg==='function'?iconSvg(name,18):'<svg class="camp-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
  function adminNav(){return `<aside class="cal-secondary-sidebar"><h2>Calendário</h2><nav aria-label="Áreas do calendário">${navItems.filter(([id])=>id!=='settings').map(([id,icon,label])=>`<button type="button" class="${state.page===id?'active':''}" data-action="calTeacherPage" data-page="${id}"><span class="cal-nav-icon" aria-hidden="true">${navIcon(icon)}</span>${label}</button>`).join('')}</nav></aside>`;}
- const weekRangeLabel=(start)=>`${dateBR(start)} · ${dateBR(shift(start,6))}`;
  const data=()=>state.snapshot||{teachers:[],slots:[],blocks:[],lessons:[],interviews:[],students:[],teacher_access:[],roster:[],pauses:[]};
  const studentForContract=(id)=>data().students.find(x=>x.contract_id===id);
  const studentForStudentId=(id)=>data().students.find(x=>x.student_id===id);
@@ -66,7 +66,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const startOfWeek=(s)=>shift(s,-parse(s).getDay());
  const monthBounds=(refDate=null)=>{const base=refDate||state.selected;const start=iso(new Date(parse(base).getFullYear(),parse(base).getMonth(),1));return {p_from:shift(start,-35),p_to:shift(monthShift(start,2),-1)};};
  const canCancelOrDeleteLesson=(l)=>!!l&&['scheduled','reserved','needs_reschedule'].includes(l.status)&&(!l.date||l.date>=today());
- const isV9Active=()=>typeof localStorage!=='undefined'&&localStorage.getItem('campanella:cal:v9')!=='false';
 
  async function load(customBounds=null){
   if(!school())return;
@@ -230,104 +229,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   return `<div class="cal-day ${fullDay?'is-blocked':''}"><h3>${safe(parse(selected).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))}</h3>${blocks.length?blocks.map(x=>`<div class="cal-block-alert ${state.highlightedBlockId===x.id?'is-highlighted':''}" data-block-id="${safeAttr(x.id)}" data-action="calBlockDetail" data-id="${safeAttr(x.id)}" style="cursor:pointer">${navIcon('lock')} ${safe(x.reason)}${x.start_time?' · '+safe(niceTime(x.start_time))+'–'+safe(niceTime(x.end_time)):''}</div>`).join(''):''}${combined.length?combined.map(x=>x.kind==='interview'?interviewDayCard(x.item):dayCard(x.item)).join(''):'<p class="muted">Nenhuma aula agendada para este dia.</p>'}
   ${oneOffs.length?`<div class="cal-oneoff-list"><h4>Horários avulsos disponíveis</h4>${oneOffs.map(s=>`<button type="button" class="cal-oneoff-chip" data-action="calSlotDetails" data-id="${safeAttr(s.id)}">${safe(niceTime(s.time))} · ${Number(s.duration)} min · ${safe(teacherName(s.teacher_id))}</button>`).join('')}</div>`:''}</div>`;
  }
- const CLASSIC_WEEK_HOUR_PX=60;
- const CLASSIC_NAME_CONNECTORS=new Set(['da','de','do','das','dos','e']);
- function formatClassicStudentName(fullName,compactCols=false){
-  const raw=String(fullName||'').trim();
-  if(!raw)return 'Aluno';
-  if(raw.includes('&')){
-   return raw.split('&').map(part=>formatClassicStudentName(part.trim(),true)).filter(Boolean).join(' & ');
-  }
-  const parts=raw.split(/\s+/).filter(Boolean);
-  if(parts.length<=1)return parts[0];
-  const isCompound=!compactCols&&parts.length>=3&&parts[0].length<=5&&!CLASSIC_NAME_CONNECTORS.has(parts[1].toLowerCase());
-  if(isCompound){
-   const surname=parts.slice(2).find(p=>!CLASSIC_NAME_CONNECTORS.has(p.toLowerCase()))||parts[2];
-   return `${parts[0]} ${parts[1]} ${surname[0].toUpperCase()}.`;
-  }
-  const surname=parts.slice(1).find(p=>!CLASSIC_NAME_CONNECTORS.has(p.toLowerCase()))||parts[parts.length-1];
-  return `${parts[0]} ${surname[0].toUpperCase()}.`;
- }
- function layoutClassicWeekEvents(rawEvents){
-  const items=rawEvents.map(ev=>{
-   const startMin=asMinutes(ev.item.time);
-   const dur=Math.max(15,Number(ev.item.duration||(ev.kind==='interview'?30:60)));
-   return {...ev,startMin,durMin:dur,endMin:startMin==null?null:startMin+dur};
-  }).filter(ev=>ev.startMin!=null).sort((a,b)=>a.startMin-b.startMin||(b.endMin-b.startMin)-(a.endMin-a.startMin));
-  const visible=[];
-  const overflows=[];
-  let cluster=[],clusterEnd=-1;
-  const flush=()=>{
-   if(!cluster.length)return;
-   const colEnds=[];
-   for(const ev of cluster){
-    let col=0;
-    while(col<colEnds.length&&colEnds[col]>ev.startMin)col++;
-    colEnds[col]=ev.endMin;
-    ev.col=col;
-   }
-   const totalCols=Math.max(1,colEnds.length);
-   const hasOverflow=totalCols>=3;
-   const displayCols=Math.min(2,totalCols);
-   const hidden=[];
-   for(const ev of cluster){
-    ev.totalCols=totalCols;
-    ev.displayCols=displayCols;
-    ev.hasOverflow=hasOverflow;
-    if(ev.col<2)visible.push(ev);
-    else hidden.push(ev);
-   }
-   if(hidden.length){
-    hidden.sort((a,b)=>a.startMin-b.startMin||(b.endMin-b.startMin)-(a.endMin-a.startMin));
-    let cur=null;
-    for(const h of hidden){
-     if(!cur){
-      cur={startMin:h.startMin,endMin:h.endMin,items:[h]};
-     }else if(h.startMin<cur.endMin){
-      cur.endMin=Math.max(cur.endMin,h.endMin);
-      cur.items.push(h);
-     }else{
-      overflows.push(cur);
-      cur={startMin:h.startMin,endMin:h.endMin,items:[h]};
-     }
-    }
-    if(cur)overflows.push(cur);
-   }
-   cluster=[];clusterEnd=-1;
-  };
-  for(const ev of items){
-   if(!cluster.length){cluster=[ev];clusterEnd=ev.endMin;}
-   else if(ev.startMin<clusterEnd){cluster.push(ev);clusterEnd=Math.max(clusterEnd,ev.endMin);}
-   else{flush();cluster=[ev];clusterEnd=ev.endMin;}
-  }
-  flush();
-  return {visible,overflows};
- }
- function weekView(){
-  const dates=Array.from({length:7},(_,i)=>shift(startOfWeek(state.selected),i));
-  const teacher=selectedTeacher();
-  const lessonPool=dates.flatMap(d=>sessionsFor(d,teacher));
-  const interviewPool=dates.flatMap(d=>interviewsFor(d,teacher));
-  const slotPool=data().slots.filter(s=>s.active&&(teacher===null||s.teacher_id===teacher)&&((s.slot_date&&dates.includes(s.slot_date))||(s.slot_date===null&&dates.some(d=>parse(d).getDay()===s.weekday))));
-  let min=8*60,max=20*60;
-  for(const l of lessonPool){const start=asMinutes(l.time);if(start!=null){min=Math.min(min,start-60);max=Math.max(max,start+Number(l.duration||60)+60);}}
-  for(const iv of interviewPool){const start=asMinutes(iv.time);if(start!=null){min=Math.min(min,start-60);max=Math.max(max,start+Number(iv.duration||30)+60);}}
-  for(const s of slotPool){const start=asMinutes(s.time);if(start!=null){min=Math.min(min,start-60);max=Math.max(max,start+Number(s.duration||60)+60);}}
-  min=Math.max(6*60,Math.floor(min/60)*60);max=Math.min(23*60,Math.ceil(max/60)*60);if(max-min<8*60)max=min+8*60;
-  const hours=Array.from({length:Math.max(1,Math.round((max-min)/60))},(_,i)=>min+i*60);
-  const total=max-min;
-  const pxPerMin=CLASSIC_WEEK_HOUR_PX/60;
-  return `<div class="cal-week-grid" style="--cal-hours:${hours.length};--cal-minutes:${min};--cal-total:${total};--hour-h:${CLASSIC_WEEK_HOUR_PX}px"><div class="cal-week-grid-head"><div class="cal-week-time-spacer"></div>${dates.map(d=>`<button type="button" class="cal-week-head-day ${d===today()?'is-today':''}" data-action="calOpenDay" data-date="${d}"><b>${shortDays[parse(d).getDay()]}</b><span>${dateBR(d)}</span></button>`).join('')}</div><div class="cal-week-grid-body"><div class="cal-week-time-col">${hours.map(h=>`<div class="cal-week-time-label">${String(Math.floor(h/60)).padStart(2,'0')}:00</div>`).join('')}</div>${dates.map(d=>{const lessons=sessionsFor(d,teacher);const interviews=interviewsFor(d,teacher);const blocks=blocksFor(d,teacher);const full=blocks.filter(isFullDayBlock);const partial=blocks.filter(b=>!isFullDayBlock(b));const fullHl=full.find(b=>b.id===state.highlightedBlockId);const datedSlots=slotPool.filter(s=>s.slot_date===d&&!lessons.some(l=>l.teacher_id===s.teacher_id&&asMinutes(l.time)<asMinutes(s.time)+Number(s.duration||60)&&asMinutes(s.time)<asMinutes(l.time)+Number(l.duration||60)));const {visible:laidOut,overflows}=layoutClassicWeekEvents([...lessons.map(l=>({kind:'lesson',item:l})),...interviews.map(iv=>({kind:'interview',item:iv}))]);return `<div class="cal-week-day-col ${full.length?'blocked-full':''}" data-date="${d}">${full.length?`<div class="cal-week-all-day ${fullHl?'is-highlighted':''}" data-block-id="${safeAttr((fullHl||full[0]).id)}" data-action="calBlockDetail" data-id="${safeAttr((fullHl||full[0]).id)}" style="cursor:pointer">${full.map(b=>safe(b.reason)).join(' · ')}</div>`:'<div class="cal-week-all-day empty">Disponível</div>'}<div class="cal-week-body-inner cal-readonly" aria-label="Aulas de ${dateBR(d)}">${hours.map(()=>`<div class="cal-week-hour-line"></div>`).join('')}${datedSlots.map(s=>{const start=asMinutes(s.time);if(start==null)return '';const dur=Math.max(15,Number(s.duration||60));const topPx=(start-min)*pxPerMin;const heightPx=Math.max(14,dur*pxPerMin-2);const slotTip=`${niceTime(s.time)} · Horário avulso (${dur} min) · ${teacherName(s.teacher_id)}`;return `<button type="button" class="cal-week-oneoff" style="top:${topPx}px;height:${heightPx}px" data-action="calSlotDetails" data-id="${safeAttr(s.id)}" title="${safeAttr(slotTip)}" aria-label="${safeAttr(slotTip)}"><strong>${safe(niceTime(s.time))} · Avulso</strong><span>${safe(teacherName(s.teacher_id))}</span></button>`;}).join('')}${partial.map(b=>{const start=asMinutes(b.start_time),end=asMinutes(b.end_time);if(start==null||end==null)return '';const topPx=(start-min)*pxPerMin;const heightPx=Math.max(14,(end-start)*pxPerMin-2);return `<div class="cal-week-block-band ${b.id===state.highlightedBlockId?'is-highlighted':''}" data-block-id="${safeAttr(b.id)}" data-action="calBlockDetail" data-id="${safeAttr(b.id)}" style="top:${topPx}px;height:${heightPx}px;cursor:pointer" title="${safeAttr(b.reason)}">${safe(b.reason)}</div>`;}).join('')}${laidOut.map(ev=>{const topPx=(ev.startMin-min)*pxPerMin;const rawHeightPx=(ev.endMin-ev.startMin)*pxPerMin;const heightPx=Math.max(14,rawHeightPx-2);const isNarrow=ev.displayCols>=2||ev.hasOverflow;let hPos='left:2px;width:calc(100% - 4px);right:auto;';if(ev.hasOverflow){hPos=ev.col===0?'left:2px;width:calc(41% - 3px);right:auto;':'left:calc(41% + 1px);width:calc(41% - 3px);right:auto;';}else if(ev.displayCols===2){hPos=ev.col===0?'left:2px;width:calc(50% - 3px);right:auto;':'left:calc(50% + 1px);width:calc(50% - 3px);right:auto;';}const pos=`top:${topPx}px;height:${heightPx}px;${hPos}`;const sizeCls=heightPx<36?'is-tight':(heightPx<54?'is-compact':'');const narrowCls=isNarrow?'is-narrow':'';if(ev.kind==='interview'){const iv=ev.item;const fullName=iv.student_name||'Lead';const shortName=formatClassicStudentName(fullName,isNarrow);const statusTxt=iv.state==='completed'?'Realizada':'Entrevista agendada';const tip=`Entrevista · ${fullName} · ${niceTime(iv.time)} (${ev.durMin} min) · ${statusTxt} · ${teacherName(iv.teacher_id)}`;return `<button type="button" class="cal-week-card interview ${iv.state==='completed'?'done':''} ${sizeCls} ${narrowCls}" style="${pos}" data-action="calInterview" data-id="${safeAttr(iv.id)}" data-start-min="${ev.startMin}" data-end-min="${ev.endMin}" title="${safeAttr(tip)}" aria-label="${safeAttr(tip)}"><strong>${isNarrow?safe(shortName):`Entrevista · ${safe(shortName)}`}</strong><span>${safe(niceTime(iv.time))}${isNarrow?'':` · ${ev.durMin} min`}</span><small>${iv.state==='completed'?'Realizada':'Entrevista'}</small></button>`;}const l=ev.item;const fullName=l.student_name||'Aluno';const shortName=formatClassicStudentName(fullName,isNarrow);const statusTxt=textStatus(l.status);const tip=`${fullName} · ${niceTime(l.time)} (${ev.durMin} min) · Aula ${l.lesson_number}/${l.total||'?'} · ${statusTxt} · ${teacherName(l.teacher_id)}`;return `<button type="button" class="cal-week-card ${l.status==='completed'?'done':''} ${l.status==='needs_reschedule'?'pending':''} ${sizeCls} ${narrowCls}" style="${pos}" data-action="calLesson" data-id="${l.id}" data-start-min="${ev.startMin}" data-end-min="${ev.endMin}" title="${safeAttr(tip)}" aria-label="${safeAttr(tip)}"><strong>${safe(shortName)}</strong><span>${safe(niceTime(l.time))}${isNarrow?'':` · Aula ${l.lesson_number}`}</span><small>${safe(statusTxt)}</small></button>`;}).join('')}${overflows.map(ov=>{const topPx=(ov.startMin-min)*pxPerMin;const heightPx=Math.max(14,(ov.endMin-ov.startMin)*pxPerMin-2);const pos=`top:${topPx}px;height:${heightPx}px;left:calc(82% + 1px);width:calc(18% - 3px);right:auto;`;const summary=ov.items.map(h=>`${h.item.student_name||(h.kind==='interview'?'Lead':'Aluno')} (${niceTime(h.item.time)})`).join('; ');const tip=`+${ov.items.length} aula(s) neste horário: ${summary} — clique para abrir o dia`;return `<button type="button" class="cal-week-overflow-card" style="${pos}" data-action="calOpenDay" data-date="${d}" data-start-min="${ov.startMin}" data-end-min="${ov.endMin}" title="${safeAttr(tip)}" aria-label="${safeAttr(tip)}"><strong>+${ov.items.length}</strong></button>`;}).join('')}</div></div>`;}).join('')}</div></div>`;
- }
- function monthView(){
-  const month=parse(state.selected);month.setDate(1);
-  const first=shift(iso(month),-month.getDay());const teacher=selectedTeacher();
-  return `<div class="cal-month"><div class="cal-month-weekdays">${shortDays.map(x=>`<b>${x}</b>`).join('')}</div><div class="cal-month-grid">${Array.from({length:42},(_,i)=>{
-   const d=shift(first,i),n=sessionsFor(d,teacher),ivs=interviewsFor(d,teacher),bl=blocksFor(d,teacher),oneOffs=data().slots.filter(s=>s.active&&s.slot_date===d&&(!teacher||s.teacher_id===teacher)),other=parse(d).getMonth()!==month.getMonth(),full=bl.some(isFullDayBlock);
-   const hlBlock=bl.find(b=>b.id===state.highlightedBlockId)||bl[0];
-   return `<button type="button" class="cal-month-day ${other?'other':''} ${d===state.selected?'chosen':''} ${d===today()?'is-today':''} ${full?'full-blocked':''}" data-action="calOpenDay" data-date="${d}"><b>${parse(d).getDate()}</b>${bl.length?`<small class="cal-month-block ${hlBlock&&hlBlock.id===state.highlightedBlockId?'is-highlighted':''}" data-block-id="${safeAttr(hlBlock.id)}">${safe(hlBlock.reason.slice(0,16))}</small>`:''}${n.length?`<small>${n.length} aula${n.length===1?'':'s'}</small>`:''}${ivs.length?`<small class="cal-month-interview">${ivs.length} entrevista${ivs.length===1?'':'s'}</small>`:''}${oneOffs.length?`<small>${oneOffs.length} horário(s) avulso(s)</small>`:''}</button>`;
-  }).join('')}</div></div><div class="cal-month-details">${dayView()}</div>`;
- }
  function pendingView(){
   const teacher=selectedTeacher(),pending=data().lessons.filter(l=>l.status==='needs_reschedule'&&(!teacher||l.teacher_id===teacher));
   return `<section class="panel cal-section"><div class="panel-head"><h2>Aulas para reagendar <span class="cal-count">${pending.length}</span></h2></div>${pending.length?pending.map(l=>`<div class="cal-pending"><div><strong>${safe(l.student_name)}</strong><small>Aula ${l.lesson_number} · ${safe(teacherName(l.teacher_id))} · era ${l.original_date?`${safe(weekNames[parse(l.original_date).getDay()])}, ${dateBR(l.original_date)}`:'A reagendar'} às ${safe(niceTime(l.original_time))}</small></div><div class="cal-pending-actions">${control('calReschedule','Reagendar para data',`data-id="${l.id}"`,'light')}${control('calSkipLesson','Pular data',`data-id="${l.id}"`,'ghost')}</div></div>`).join(''):'<p class="muted">Nenhuma aula pendente de reagendamento.</p>'}</section>`;
@@ -486,48 +387,24 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  function teacherSelect(){const cur=selectedTeacher()||state.teacher;return teacherMode()?'':`<label class="cal-teacher-picker">Professor <select id="calTeacherFilter">${state.page==='slots'?'':'<option value="all">Todos</option>'}${data().teachers.filter(t=>t.active).map(t=>`<option value="${t.id}" ${cur===t.id?'selected':''}>${safe(t.name)}</option>`).join('')}</select></label>`;}
  function view(){
   if(!state.snapshot)return `<header class="page-head"><div><h1>Calendário de aulas</h1><p class="leadline">Execute a migração incremental <code>sql/14_upgrade_calendario_v6.sql</code> e atualize o painel.</p></div></header>`;
-  const teacher=selectedTeacher(),upcoming=data().lessons.filter(l=>l.status==='scheduled'&&l.date===today()&&(!teacher||l.teacher_id===teacher)).length;
-  const pending=data().lessons.filter(l=>l.status==='needs_reschedule'&&(!teacher||l.teacher_id===teacher)).length;
-  const totalStudents=data().students.filter(s=>!teacher||s.teacher_id===teacher).length;
-  const periodDays=state.mode==='day'?[state.selected]:state.mode==='week'?Array.from({length:7},(_,i)=>shift(startOfWeek(state.selected),i)):[];
-  const periodCount=data().lessons.filter(l=>l.status!=='cancelled'&&l.date&&(!teacher||l.teacher_id===teacher)&&
-    (state.mode==='month'?l.date.slice(0,7)===state.selected.slice(0,7):periodDays.includes(l.date))).length;
   if(!teacherMode()&&state.page!=='agenda'){
    const section=state.page==='reschedules'?pendingView():state.page==='students'?studentsView()+legacyAdoptionView():state.page==='slots'?slotsView():state.page==='blocks'?blocksView():'';
    return `<header class="page-head"><h1>${safe(teacherPageTitle())}</h1></header><div class="cal-toolbar">${teacherSelect()}</div>${section}`;
   }
-  if(isV9Active()&&v9){
-   return v9.view();
-  }
-  return `<header class="page-head"><div><h1>${teacherMode()?'Minha agenda':'Calendário de aulas'}</h1></div></header>
-  <div class="cal-metrics"><div><strong>${upcoming}</strong><span>Aulas hoje</span></div><div><strong>${periodCount}</strong><span>Aulas ${state.mode==='day'?'no dia':state.mode==='week'?'na semana':'no mês'}</span></div><div><strong>${totalStudents}</strong><span>Alunos vinculados</span></div><div class="${pending?'cal-attention':''}"><strong>${pending}</strong><span>Aulas a reagendar</span></div></div>
-  <div class="cal-toolbar">${teacherSelect()}${control('calNewOneOff',`${navIcon('plus')} Horário avulso`,'','light')}<button type="button" class="btn mini light" data-action="calSwitchToV9" style="margin-left:auto" title="Usar o calendário novo (padrão)">Usar o calendário novo</button><div class="cal-switcher">${[['day','Dia'],['week','Semana'],['month','Mês']].map(([k,n])=>`<button type="button" class="${state.mode===k?'selected':''}" data-action="calMode" data-mode="${k}">${n}</button>`).join('')}</div><div class="cal-nav">${control('calPrev','‹','','ghost')}${control('calToday','Hoje','','ghost')}${control('calNext','›','','ghost')}<b>${safe(state.mode==='day'?dateBR(state.selected):state.mode==='week'?weekRangeLabel(startOfWeek(state.selected)):monthLabel(state.selected))}</b></div></div>
-  <section class="panel cal-calendar">${state.mode==='day'?dayView():state.mode==='month'?monthView():weekView()}</section>
-  `;
+  return v9?v9.view():'';
  }
  function teacherSettingsView(){
   const name=data().teachers.find(t=>t.id===ui.teacherId)?.name||ui.user?.user_metadata?.full_name||'';
-  const isV9=isV9Active();
-  const v9Switcher=`<div class="field" style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border-color,#e2e8f0)"><label><span>Visualização do Calendário</span></label><p class="small muted" style="margin:4px 0 10px 0">${isV9?'O calendário novo é o padrão atual (Dia, Semana, Mês e Ano). Você pode voltar temporariamente ao calendário clássico abaixo.':'Você está usando o calendário clássico. Clique abaixo para voltar ao calendário novo (padrão).'}</p><button type="button" class="btn light mini" data-action="${isV9?'calSwitchToClassic':'calSwitchToV9'}">${isV9?'Voltar ao calendário clássico':'Usar o calendário novo'}</button></div>`;
-  return `<section class="panel cal-section"><div class="panel-head"><h2>Configurações</h2></div><div class="cal-settings-layout"><nav class="cal-settings-nav"><button type="button" class="${state.settingsTab==='profile'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="profile">Minha conta</button><button type="button" class="${state.settingsTab==='security'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="security">Senha</button></nav><div class="cal-settings-body">${state.settingsTab==='security'?`<form id="profilePasswordForm" class="license-form"><label class="field"><span>Nova senha</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label><label class="field"><span>Confirmar nova senha</span><input type="password" name="password_confirm" autocomplete="new-password" minlength="8" required></label><div class="form-footer"><button class="btn" type="submit">Atualizar senha</button><button type="button" class="btn ghost" data-action="calSendPasswordRecovery">Receber link por e-mail</button></div></form>`:`<form id="profileForm" class="license-form"><label class="field"><span>Nome</span><input name="full_name" value="${safe(name)}" required></label><label class="field"><span>E-mail</span><input type="email" value="${safe(ui.user?.email||'')}" disabled></label>${v9Switcher}<div class="form-footer"><button class="btn">Salvar alterações</button></div></form>`}</div></div></section>`;
+  return `<section class="panel cal-section"><div class="panel-head"><h2>Configurações</h2></div><div class="cal-settings-layout"><nav class="cal-settings-nav"><button type="button" class="${state.settingsTab==='profile'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="profile">Minha conta</button><button type="button" class="${state.settingsTab==='security'?'selected':''}" data-action="calTeacherSettingsTab" data-tab="security">Senha</button></nav><div class="cal-settings-body">${state.settingsTab==='security'?`<form id="profilePasswordForm" class="license-form"><label class="field"><span>Nova senha</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label><label class="field"><span>Confirmar nova senha</span><input type="password" name="password_confirm" autocomplete="new-password" minlength="8" required></label><div class="form-footer"><button class="btn" type="submit">Atualizar senha</button><button type="button" class="btn ghost" data-action="calSendPasswordRecovery">Receber link por e-mail</button></div></form>`:`<form id="profileForm" class="license-form"><label class="field"><span>Nome</span><input name="full_name" value="${safe(name)}" required></label><label class="field"><span>E-mail</span><input type="email" value="${safe(ui.user?.email||'')}" disabled></label><div class="form-footer"><button class="btn">Salvar alterações</button></div></form>`}</div></div></section>`;
  }
  function teacherPageView(){
-  const teacher=selectedTeacher(),upcoming=data().lessons.filter(l=>l.status==='scheduled'&&l.date===today()&&(!teacher||l.teacher_id===teacher)).length;
-  const pending=data().lessons.filter(l=>l.status==='needs_reschedule'&&(!teacher||l.teacher_id===teacher)).length;
-  const totalStudents=data().students.filter(s=>!teacher||s.teacher_id===teacher).length;
-  const periodDays=state.mode==='day'?[state.selected]:state.mode==='week'?Array.from({length:7},(_,i)=>shift(startOfWeek(state.selected),i)):[];
-  const periodCount=data().lessons.filter(l=>l.status!=='cancelled'&&l.date&&(!teacher||l.teacher_id===teacher)&&
-    (state.mode==='month'?l.date.slice(0,7)===state.selected.slice(0,7):periodDays.includes(l.date))).length;
   if(state.page==='reschedules')return pendingView();
   if(state.page==='students')return studentsView();
   if(state.page==='student-profile')return studentProfileView(false);
   if(state.page==='slots')return slotsView();
   if(state.page==='blocks')return blocksView();
   if(state.page==='settings')return teacherSettingsView();
-  if(isV9Active()&&v9){
-   return v9.view();
-  }
-  return `<header class="page-head"><div><h1>Minha agenda</h1></div></header><div class="cal-metrics"><div><strong>${upcoming}</strong><span>Aulas hoje</span></div><div><strong>${periodCount}</strong><span>Aulas ${state.mode==='day'?'no dia':state.mode==='week'?'na semana':'no mês'}</span></div><div><strong>${totalStudents}</strong><span>Meus alunos</span></div><div class="${pending?'cal-attention':''}"><strong>${pending}</strong><span>Reagendamentos</span></div></div><div class="cal-toolbar">${control('calNewOneOff',`${navIcon('plus')} Horário avulso`,'','light')}<button type="button" class="btn mini light" data-action="calSwitchToV9" style="margin-left:auto" title="Usar o calendário novo (padrão)">Usar o calendário novo</button><div class="cal-switcher">${[['day','Dia'],['week','Semana'],['month','Mês']].map(([k,n])=>`<button type="button" class="${state.mode===k?'selected':''}" data-action="calMode" data-mode="${k}">${n}</button>`).join('')}</div><div class="cal-nav">${control('calPrev','‹','','ghost')}${control('calToday','Hoje','','ghost')}${control('calNext','›','','ghost')}<b>${safe(state.mode==='day'?dateBR(state.selected):state.mode==='week'?weekRangeLabel(startOfWeek(state.selected)):monthLabel(state.selected))}</b></div></div><section class="panel cal-calendar">${state.mode==='day'?dayView():state.mode==='month'?monthView():weekView()}</section>`;
+  return v9?v9.view():'';
  }
  function renderCalendar(){if(teacherMode()){document.getElementById('app').innerHTML=teacherShell();document.getElementById('pageContent').innerHTML=teacherPageView();}else{render();}}
  async function reload(){if(v9&&typeof v9.invalidateCaches==='function')v9.invalidateCaches();if(!teacherMode())await refresh();await load();if(state.page==='blocks'||state.customBlocksList)await loadHistoricalBlocks();if(state.studentId&&state.studentProfile){await openStudent(state.studentId,false);}renderCalendar();}
@@ -1446,16 +1323,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  }
  async function action(name,element,event){
   const id=typeof element==='string'?element:element?.dataset?.id;
-  if(name==='calSwitchToV9'){
-   localStorage.setItem('campanella:cal:v9','true');
-   toast('Calendário novo ativado.');
-   return renderCalendar();
-  }
-  if(name==='calSwitchToClassic'){
-   localStorage.setItem('campanella:cal:v9','false');
-   toast('Retornando ao calendário clássico.');
-   return renderCalendar();
-  }
   if(name==='calBlockViewInCalendar'){
    if(event)event.stopPropagation();
    const rawList=state.customBlocksList||data().blocks||[];
@@ -1473,7 +1340,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    state.selected=targetDate;
    state.highlightedBlockId=id||null;
    await ensureRangeLoaded(targetDate,targetTo);
-   if(isV9Active()&&v9){
+   if(v9){
     if(typeof v9.clearStudentMode==='function')v9.clearStudentMode(false);
     if(typeof v9.setHighlightedBlock==='function')v9.setHighlightedBlock(id||null);
     const curMode=v9.getState?.().mode;
@@ -1482,15 +1349,13 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
      await v9.setMode(nextMode);
     }
     await v9.setDate(targetDate);
-    return renderCalendar();
    }
    return renderCalendar();
   }
   if(name==='calV9OpenStudentCalendar'){
    if(event)event.stopPropagation();
    closeModal();
-   // D56: NÃO grava nem sobrescreve localStorage['campanella:cal:v9']. Respeita o calendário já ativo.
-   if(isV9Active()&&v9){
+   if(v9){
     state.page='agenda';
     if(!teacherMode()){ui.page='calendar';}
     await v9.setStudentMode(id,{mode:'month'});
@@ -1700,12 +1565,11 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    const targetDate=element.dataset.date||state.selected||today();
    closeModal();
    state.selected=targetDate;
-   if(isV9Active()&&v9){
+   if(v9){
     await v9.setDate(targetDate);
     await v9.setMode('day');
     return;
    }
-   state.mode='day';
    await ensureRangeLoaded(targetDate,targetDate);
    return renderCalendar();
   }
@@ -1765,10 +1629,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    state.rescheduleDate=name==='calRescheduleNextMonth'?monthShift(state.rescheduleDate,1):shift(state.rescheduleDate,name==='calRescheduleNext'?7:-7);state.rescheduleChoice=null;
    await loadRescheduleWeek();renderRescheduleModal();return;
   }
-  if(name==='calMode'){state.mode=element.dataset.mode;return renderCalendar();}
-  if(name==='calToday'){state.highlightedBlockId=null;state.selected=today();await load();return renderCalendar();}
-  if(name==='calPrev'||name==='calNext'){state.highlightedBlockId=null;const step=name==='calNext'?1:-1;state.selected=state.mode==='day'?shift(state.selected,step):state.mode==='week'?shift(state.selected,step*7):monthShift(state.selected,step);await load();return renderCalendar();}
-  if(name==='calOpenDay'){state.selected=element.dataset.date;state.mode='day';return renderCalendar();}
   throw new Error('Ação de calendário não implementada: '+name);
  }
  async function change(element){
@@ -2085,8 +1945,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    selectedTeacher: () => selectedTeacher(),
    teacherMode: () => teacherMode(),
    dayView,
-   weekView,
-   monthView,
    action: (...args) => action(...args),
    renderCalendar: () => renderCalendar(),
    openStudent: (id, show, opts) => openStudent(id, show, opts),
@@ -2121,6 +1979,6 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   openDayMenu,openFitRescheduleModal,openPendingReschedulesModal,openStudentScheduleModal,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
   getProfileTab,setProfileTab,getStudentProfileId:()=>state.studentProfile?.id||null,
   getSelected:()=>state.selected,setSelected:(d)=>{state.selected=d;},
-  dayView,weekView,monthView,selectedTeacher:()=>selectedTeacher(),v9,classReport,
+  dayView,selectedTeacher:()=>selectedTeacher(),v9,classReport,
   async updateTeacherProfile(name){const n=String(name||'').trim();if(n.length<2||n.length>120)throw new Error('Informe um nome válido.');await call('calendar_update_my_teacher_name',{p_school:school(),p_name:n});await load();}};
 }

@@ -115,7 +115,7 @@ function startStaticServer() {
       if (urlPath === '/js/app.js') {
         const patched = content.toString('utf8').replace(
           /from\s+['"]https:\/\/esm\.sh\/@supabase\/supabase-js@[^'"]+['"]/,
-          "from '/__mock_supabase.js'"
+          `from '/__mock_supabase.js?role=${activeRoleMode}&t=${Date.now()}'`
         );
         res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'Connection': 'close' });
         res.end(patched);
@@ -483,7 +483,7 @@ async function runBrowserTests() {
 
   try {
     // ------------------------------------------------------------------
-    // A.1: Navegador limpo / chave ausente -> V9 padrão
+    // A.1: Navegador limpo / chave ausente -> V9 único (v8.9.8 removeu o clássico)
     //      Desktop (1366x768) e Tablet (768x1024) = Semana começando Domingo
     //      Mobile (390x844 e 360x780) = Dia
     // ------------------------------------------------------------------
@@ -494,16 +494,16 @@ async function runBrowserTests() {
         const hasV9 = !!document.querySelector('.cc-container');
         const hasWeek = !!document.querySelector('.cc-week-grid');
         const firstColText = document.querySelector('.cc-week-day-title b')?.textContent?.trim();
-        const classicBtn = document.querySelector('button[data-action="calSwitchToClassic"]')?.textContent?.trim();
-        const bannerText = document.querySelector('.cc-flag-bar')?.textContent?.trim();
-        return { key, hasV9, hasWeek, firstColText, classicBtn, bannerText };
+        const classicBtn = document.querySelector('button[data-action="calSwitchToClassic"]');
+        const banner = document.querySelector('.cc-flag-bar');
+        return { key, hasV9, hasWeek, firstColText, hasClassicBtn: !!classicBtn, hasBanner: !!banner };
       });
-      assert.equal(st.key, null, 'Chave campanella:cal:v9 deve começar ausente');
+      assert.equal(st.key, null, 'Chave campanella:cal:v9 deve estar ausente');
       assert.equal(st.hasV9, true, 'Desktop 1366x768 com chave ausente deve abrir V9');
       assert.equal(st.hasWeek, true, 'Desktop 1366x768 deve abrir na visão Semana');
       assert.equal(st.firstColText, 'Dom', 'Semana deve começar no Domingo (Dom)');
-      assert.equal(st.classicBtn, 'Voltar ao calendário clássico', 'Botão Voltar ao calendário clássico deve estar visível');
-      assert.ok(!/Experimentando/i.test(st.bannerText || ''), 'Banner não deve mais dizer "Experimentando"');
+      assert.equal(st.hasClassicBtn, false, 'v8.9.8: botão Voltar ao calendário clássico não deve existir');
+      assert.equal(st.hasBanner, false, 'v8.9.8: banner .cc-flag-bar não deve existir');
       assert.equal(consoleErrors.length, 0, `0 erros no console (1366x768): ${consoleErrors.join('; ')}`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_default_semana_desktop.png'), fullPage: false });
 
@@ -518,33 +518,13 @@ async function runBrowserTests() {
       await new Promise((r) => setTimeout(r, 200));
       await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_default_ano_desktop.png'), fullPage: false });
 
-      // Voltar para Semana para testar troca para Clássico (A.2)
-      await page.click('button[data-action="calV9Mode"][data-mode="week"]');
-      await page.waitForSelector('.cc-week-grid', { timeout: 5000 });
-      await new Promise((r) => setTimeout(r, 200));
-
-      // A.2: Clicar "Voltar ao calendário clássico" -> Clássico + F5 mantém Clássico
-      await page.click('button[data-action="calSwitchToClassic"]');
-      await page.waitForSelector('.cal-calendar', { timeout: 5000 });
-      await new Promise((r) => setTimeout(r, 200));
-      const classicState = await page.evaluate(() => ({
-        key: localStorage.getItem('campanella:cal:v9'),
-        hasClassic: !!document.querySelector('.cal-calendar'),
-        hasV9: !!document.querySelector('.cc-container'),
-        v9BtnText: document.querySelector('button[data-action="calSwitchToV9"]')?.textContent?.trim()
-      }));
-      assert.equal(classicState.key, 'false', 'Voltar ao clássico deve gravar "false"');
-      assert.equal(classicState.hasClassic, true, 'Calendário clássico deve aparecer');
-      assert.equal(classicState.hasV9, false, 'V9 não deve aparecer no modo clássico');
-      assert.equal(classicState.v9BtnText, 'Usar o calendário novo', 'Botão no clássico deve ser "Usar o calendário novo"');
-      await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_classico_apos_voltar.png'), fullPage: false });
-
-      assert.equal(consoleErrors.length, 0, `0 erros no console após troca: ${consoleErrors.join('; ')}`);
+      assert.equal(consoleErrors.length, 0, `0 erros no console: ${consoleErrors.join('; ')}`);
       await page.close();
-      console.log('✓ [A.1/A.2] Chave ausente (1366x768) abre V9 Semana (Dom), Mês, Ano e alterna para Clássico.');
+      console.log('✓ [A.1] Chave ausente (1366x768) abre V9 Semana (Dom), Mês e Ano sem banner/botão clássico.');
     }
 
-    // F5 real com 'false' e depois 'true' (sem clear no evaluateOnNewDocument!)
+    // A.2/A.4/A.6/A.7 (atualizado v8.9.8): F5 com 'false' prévio abre V9 e limpa chave; tema escuro;
+    // Bloqueios + "Ver no calendário" no V9; ações do modal da aula intactas.
     {
       activeRoleMode = 'admin';
       const page = await browser.newPage();
@@ -553,41 +533,25 @@ async function runBrowserTests() {
       page.on('pageerror', (e) => consoleErrors.push(e.message));
       await page.setViewport({ width: 1366, height: 768 });
 
-      // Primeiro carregamento: seta 'false'
+      // Primeiro carregamento: grava 'false' legado e faz F5 -> deve abrir V9 e limpar chave
       await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'load', timeout: 15000 });
       await page.waitForSelector('.sidebar', { timeout: 10000 });
       await page.evaluate(() => { localStorage.setItem('campanella:cal:v9', 'false'); });
 
-      // Reload (F5) mantendo 'false'
-      await page.reload({ waitUntil: 'load', timeout: 15000 });
-      await page.waitForSelector('.sidebar', { timeout: 10000 });
-      await page.click('button[data-action="navigate"][data-page="calendar"]');
-      await page.waitForSelector('.cal-calendar', { timeout: 10000 });
-      const afterF5Classic = await page.evaluate(() => ({
-        key: localStorage.getItem('campanella:cal:v9'),
-        classic: !!document.querySelector('.cal-calendar'),
-        v9Btn: document.querySelector('button[data-action="calSwitchToV9"]')?.textContent?.trim()
-      }));
-      assert.equal(afterF5Classic.key, 'false');
-      assert.equal(afterF5Classic.classic, true, 'F5 com chave "false" DEVE manter Clássico');
-      assert.equal(afterF5Classic.v9Btn, 'Usar o calendário novo');
-
-      // Clicar "Usar o calendário novo" -> volta ao V9 -> F5 mantém V9!
-      await page.click('button[data-action="calSwitchToV9"]');
-      await page.waitForSelector('.cc-container', { timeout: 5000 });
       await page.reload({ waitUntil: 'load', timeout: 15000 });
       await page.waitForSelector('.sidebar', { timeout: 10000 });
       await page.click('button[data-action="navigate"][data-page="calendar"]');
       await page.waitForSelector('.cc-container', { timeout: 10000 });
-      const afterF5V9 = await page.evaluate(() => ({
+      const afterF5LegacyFalse = await page.evaluate(() => ({
         key: localStorage.getItem('campanella:cal:v9'),
-        v9: !!document.querySelector('.cc-container')
+        hasV9: !!document.querySelector('.cc-container'),
+        hasClassic: !!document.querySelector('.cal-calendar')
       }));
-      assert.equal(afterF5V9.key, 'true');
-      assert.equal(afterF5V9.v9, true, 'F5 após "Usar o calendário novo" DEVE manter V9');
-      assert.equal(consoleErrors.length, 0, `0 erros no console no ciclo F5: ${consoleErrors.join('; ')}`);
+      assert.equal(afterF5LegacyFalse.key, null, 'v8.9.8: chave legada campanella:cal:v9 deve ser limpa ao carregar');
+      assert.equal(afterF5LegacyFalse.hasV9, true, 'v8.9.8: F5 com chave legada "false" DEVE abrir V9');
+      assert.equal(afterF5LegacyFalse.hasClassic, false, 'v8.9.8: clássico não deve abrir');
 
-      // A.4: Tema escuro no V9 e no Clássico
+      // A.4: Tema escuro no V9
       await page.evaluate(() => {
         document.documentElement.setAttribute('data-theme', 'dark');
         document.body.classList.add('theme-dark');
@@ -601,28 +565,15 @@ async function runBrowserTests() {
       assert.equal(darkV9.hasV9, true);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_dark_v9.png'), fullPage: false });
 
-      await page.click('button[data-action="calSwitchToClassic"]');
-      await page.waitForSelector('.cal-calendar', { timeout: 5000 });
-      await new Promise((r) => setTimeout(r, 200));
-      const darkClassic = await page.evaluate(() => ({
-        theme: document.documentElement.getAttribute('data-theme'),
-        hasClassic: !!document.querySelector('.cal-calendar')
-      }));
-      assert.equal(darkClassic.theme, 'dark');
-      assert.equal(darkClassic.hasClassic, true);
-      await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_dark_classico.png'), fullPage: false });
-
-      // Restaurar tema claro e V9 para testar A.6 (Bloqueios + Ver no calendário) e A.7 (Clássico intacto)
+      // Restaurar tema claro para testar A.6 (Bloqueios + Ver no calendário) e ações da aula
       await page.evaluate(() => {
         document.documentElement.setAttribute('data-theme', 'light');
         document.body.classList.remove('theme-dark');
       });
-      await page.click('button[data-action="calSwitchToV9"]');
-      await page.waitForSelector('.cc-container', { timeout: 5000 });
 
       // ------------------------------------------------------------------
       // A.6: Aba Bloqueios — lista + "+ Bloquear período" + "Ver no calendário" (>= 40x40)
-      //      Abre na data exata com destaque no V9 e no Clássico!
+      //      Abre na data exata com destaque no V9!
       // ------------------------------------------------------------------
       await page.click('button[data-action="calTeacherPage"][data-page="blocks"]');
       await page.waitForSelector('.cal-block-row', { timeout: 5000 });
@@ -660,7 +611,7 @@ async function runBrowserTests() {
       await page.select('#calBlocksPeriodSelect', 'active');
       await new Promise((r) => setTimeout(r, 250));
 
-      // Clicar "Ver no calendário" com V9 ativo -> abre na data exata do bloqueio com destaque!
+      // Clicar "Ver no calendário" -> abre no V9 na data exata do bloqueio com destaque!
       await page.click(`button[data-action="calBlockViewInCalendar"][data-id="${BLOCK_FUTURE_ID}"]`);
       await page.waitForSelector('.cc-container', { timeout: 5000 });
       await new Promise((r) => setTimeout(r, 300));
@@ -678,114 +629,63 @@ async function runBrowserTests() {
       assert.ok((v9BlockOpened.text || '').includes('TESTE DEV Recesso Escolar'));
       await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_bloqueio_aberto_v9.png'), fullPage: false });
 
-      // Agora trocar para Clássico, voltar para Bloqueios e clicar "Ver no calendário" -> abre Clássico na data exata com destaque!
-      await page.click('button[data-action="calSwitchToClassic"]');
-      await page.waitForSelector('.cal-calendar', { timeout: 5000 });
-      await page.click('button[data-action="calTeacherPage"][data-page="blocks"]');
-      await page.waitForSelector('.cal-block-row', { timeout: 5000 });
-      await page.click(`button[data-action="calBlockViewInCalendar"][data-id="${BLOCK_FUTURE_ID}"]`);
-      await page.waitForSelector('.cal-calendar', { timeout: 5000 });
-      await new Promise((r) => setTimeout(r, 300));
-      const classicBlockOpened = await page.evaluate((blkId) => {
-        const hl = document.querySelector(`.cal-week-all-day.is-highlighted[data-block-id="${blkId}"], .cal-block-alert.is-highlighted[data-block-id="${blkId}"], .cal-month-block.is-highlighted[data-block-id="${blkId}"]`);
-        return {
-          hasClassic: !!document.querySelector('.cal-calendar'),
-          hasHighlighted: !!hl,
-          text: hl?.textContent?.trim()
-        };
-      }, BLOCK_FUTURE_ID);
-      assert.equal(classicBlockOpened.hasClassic, true, 'Deve abrir no Clássico quando usuário optou por Clássico');
-      assert.equal(classicBlockOpened.hasHighlighted, true, 'Bloqueio deve aparecer destacado (.is-highlighted) no Clássico');
-      assert.ok((classicBlockOpened.text || '').includes('TESTE DEV Recesso Escolar'));
-      await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_bloqueio_aberto_classico.png'), fullPage: false });
-
-      // ------------------------------------------------------------------
-      // A.7: Clássico intacto (Dia/Semana/Mês, Hoje, Abrir aula, Reagendar/Registrar/Cancelar/Excluir/Avulso)
-      // ------------------------------------------------------------------
-      await page.click('button[data-action="calToday"]');
+      // A.7 (adaptado v8.9.8): Voltar para Hoje no V9 e conferir modal da aula (Registrar, Reagendar, Pular, Cancelar, Excluir)
+      await page.evaluate(async () => { await window.calendarV9.setPeriod('today'); });
       await new Promise((r) => setTimeout(r, 250));
-      await page.click('button[data-action="calMode"][data-mode="month"]');
-      await page.waitForSelector('.cal-month', { timeout: 5000 });
-      await page.click('button[data-action="calMode"][data-mode="day"]');
-      await page.waitForSelector('.cal-day', { timeout: 5000 });
-      await page.click('button[data-action="calMode"][data-mode="week"]');
-      await page.waitForSelector('.cal-week-grid', { timeout: 5000 });
-
-      // Abrir detalhes da aula de hoje no Clássico e conferir botões (Registrar, Reagendar, Pular, Cancelar, Excluir)
       await page.click(`button[data-action="calLesson"][data-id="${LESSON_TODAY_ID}"]`);
       await page.waitForSelector('#modal[open]', { timeout: 5000 });
-      const classicModalActions = await page.evaluate(() => ({
+      const modalActions = await page.evaluate(() => ({
         hasReport: !!document.querySelector('#modal [data-action="calOpenClassReport"]'),
         hasReschedule: !!document.querySelector('#modal [data-action="calReschedule"]'),
         hasSkip: !!document.querySelector('#modal [data-action="calSkipLesson"]'),
         hasCancel: !!document.querySelector('#modal [data-action="calCancelLesson"]'),
         hasDelete: !!document.querySelector('#modal [data-action="calDeleteLesson"]')
       }));
-      assert.equal(classicModalActions.hasReport, true, 'Clássico: Registrar Class Report / Presença intacto');
-      assert.equal(classicModalActions.hasReschedule, true, 'Clássico: Reagendar intacto');
-      assert.equal(classicModalActions.hasSkip, true, 'Clássico: Pular data intacto');
-      assert.equal(classicModalActions.hasCancel, true, 'Clássico: Cancelar intacto');
-      assert.equal(classicModalActions.hasDelete, true, 'Clássico: Excluir intacto');
+      assert.equal(modalActions.hasReport, true, 'V9: Registrar Class Report / Presença intacto');
+      assert.equal(modalActions.hasReschedule, true, 'V9: Reagendar intacto');
+      assert.equal(modalActions.hasSkip, true, 'V9: Pular data intacto');
+      assert.equal(modalActions.hasCancel, true, 'V9: Cancelar intacto');
+      assert.equal(modalActions.hasDelete, true, 'V9: Excluir intacto');
       await page.click('#modal [data-action="close"]');
       await new Promise((r) => setTimeout(r, 150));
 
       assert.equal(consoleErrors.length, 0, `0 erros no console em A.2/A.4/A.6/A.7: ${consoleErrors.join('; ')}`);
       await page.close();
-      console.log('✓ [A.2/A.4/A.6/A.7] Persistência F5, tema escuro, aba Bloqueios + "Ver no calendário" (V9 & Clássico) e Clássico intacto aprovados.');
+      console.log('✓ [A.2/A.4/A.6/A.7] F5 com chave legada "false" abre V9, tema escuro, aba Bloqueios + "Ver no calendário" e ações da aula aprovados.');
     }
 
     // ------------------------------------------------------------------
-    // A.3: Modo Professor — 3 estados (ausente / 'true' / 'false') + Configurações interruptor
+    // A.3 (adaptado v8.9.8): Modo Professor — ausente e 'false' legado abrem V9; Configurações sem switcher
     // ------------------------------------------------------------------
     {
-      const { page, consoleErrors } = await openMockedPage(browser, { roleMode: 'teacher', width: 1366, height: 768 });
-      const tAbsent = await page.evaluate(() => ({
+      const { page, consoleErrors } = await openMockedPage(browser, {
+        roleMode: 'teacher',
+        width: 1366,
+        height: 768,
+        initStorage: { 'campanella:cal:v9': 'false' }
+      });
+      const tState = await page.evaluate(() => ({
         key: localStorage.getItem('campanella:cal:v9'),
         hasV9: !!document.querySelector('.cc-container'),
         hasWeek: !!document.querySelector('.cc-week-grid')
       }));
-      assert.equal(tAbsent.key, null);
-      assert.equal(tAbsent.hasV9, true, 'Professor com chave ausente deve abrir no V9');
-      assert.equal(tAbsent.hasWeek, true, 'Professor desktop deve abrir em Semana');
+      assert.equal(tState.key, null, 'Professor: chave legada campanella:cal:v9 deve ser limpa');
+      assert.equal(tState.hasV9, true, 'Professor com chave legada "false" deve abrir no V9');
+      assert.equal(tState.hasWeek, true, 'Professor desktop deve abrir em Semana');
 
-      // Abrir Configurações do Professor -> ver interruptor mostrando "Voltar ao calendário clássico"
+      // Configurações do Professor -> sem interruptor clássico
       await page.click('button[data-action="calTeacherPage"][data-page="settings"]');
-      await page.waitForSelector('button[data-action="calSwitchToClassic"]', { timeout: 5000 });
+      await page.waitForSelector('.cal-settings-layout', { timeout: 5000 });
       await new Promise((r) => setTimeout(r, 200));
-      await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v896_professor_config_interruptor.png'), fullPage: false });
-
-      // Clicar "Voltar ao calendário clássico" nas Configurações -> vira "Usar o calendário novo"
-      await page.click('button[data-action="calSwitchToClassic"]');
-      await page.waitForSelector('button[data-action="calSwitchToV9"]', { timeout: 5000 });
-      const cfgAfterClassic = await page.evaluate(() => ({
-        key: localStorage.getItem('campanella:cal:v9'),
-        btnText: document.querySelector('button[data-action="calSwitchToV9"]')?.textContent?.trim()
+      const cfgNoClassic = await page.evaluate(() => ({
+        hasSwitch: !!document.querySelector('[data-action="calSwitchToClassic"], [data-action="calSwitchToV9"]'),
+        hasLabel: /Visualização do Calendário|clássic/i.test(document.body.innerText)
       }));
-      assert.equal(cfgAfterClassic.key, 'false');
-      assert.equal(cfgAfterClassic.btnText, 'Usar o calendário novo');
-
-      // Ir para Agenda -> deve abrir Clássico com botão "Usar o calendário novo" na barra!
-      await page.click('button[data-action="calTeacherPage"][data-page="agenda"]');
-      await page.waitForSelector('.cal-calendar', { timeout: 5000 });
-      const tClassicToolbar = await page.evaluate(() => ({
-        hasClassic: !!document.querySelector('.cal-calendar'),
-        v9BtnText: document.querySelector('button[data-action="calSwitchToV9"]')?.textContent?.trim()
-      }));
-      assert.equal(tClassicToolbar.hasClassic, true, 'Professor com "false" deve abrir Agenda Clássica');
-      assert.equal(tClassicToolbar.v9BtnText, 'Usar o calendário novo', 'Agenda Clássica do Professor deve ter botão "Usar o calendário novo"');
-
-      // Voltar ao V9 pela toolbar da Agenda -> chave 'true' -> V9 ativo
-      await page.click('button[data-action="calSwitchToV9"]');
-      await page.waitForSelector('.cc-container', { timeout: 5000 });
-      const tTrue = await page.evaluate(() => ({
-        key: localStorage.getItem('campanella:cal:v9'),
-        hasV9: !!document.querySelector('.cc-container')
-      }));
-      assert.equal(tTrue.key, 'true');
-      assert.equal(tTrue.hasV9, true);
+      assert.equal(cfgNoClassic.hasSwitch, false, 'Configurações do professor não deve ter botão de troca');
+      assert.equal(cfgNoClassic.hasLabel, false, 'Configurações do professor não deve mencionar clássico');
       assert.equal(consoleErrors.length, 0, `0 erros no console (Professor): ${consoleErrors.join('; ')}`);
       await page.close();
-      console.log('✓ [A.3] Modo Professor validado nos 3 estados (ausente / false / true) + interruptor em Configurações e barra Clássica.');
+      console.log('✓ [A.3] Modo Professor validado no V9 único (inclusive com chave legada "false") e Configurações sem switcher.');
     }
 
     // ------------------------------------------------------------------

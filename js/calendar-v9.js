@@ -1,7 +1,7 @@
-import { createClassReport } from './class-report.js?v=8.9.7';
+import { createClassReport } from './class-report.js?v=8.9.8';
 
-// Campanella v9 — Novo Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.9.6 — Virada: Calendário Novo como padrão
+// Campanella v9 — Componente de Calendário (Inspirado no Class Calendar)
+// Versão 8.9.8 — Calendário único + correção da Semana (D83)
 
 export function createCalendarV9({
   sb,
@@ -125,8 +125,13 @@ export function createCalendarV9({
   const textStatus = (s) => ({ scheduled: 'Agendada', completed: 'Realizada', absent_consumed: 'Falta', needs_reschedule: 'A reagendar', reserved: 'Reservada', cancelled: 'Cancelada' }[s] || s);
   const norm = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
-  // D83: Abrevia nome do aluno para caber em cartões estreitos (ex.: "Maria O." ou "Maria & João")
-  function shortStudentName(fullName) {
+  const NAME_CONNECTORS = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+
+  // D83 (v8.9.8): Formatação inteligente do nome na Semana
+  // - Dupla ("&"): primeiro nome de cada ("Felipe & Anna")
+  // - Estreito (2+ colunas ou +N): primeiro nome + inicial do último sobrenome ("Guilherme O.", "Arley S.", "Ana A.")
+  // - Largo (1 coluna): nome completo se couber limpo (<= 18 chars), senão primeiro nome + inicial do último sobrenome
+  function formatWeekStudentName(fullName, isNarrow = false) {
     const raw = String(fullName || '').trim();
     if (!raw) return 'Aluno';
     if (raw.includes('&')) {
@@ -134,8 +139,19 @@ export function createCalendarV9({
     }
     const parts = raw.split(/\s+/).filter(Boolean);
     if (parts.length <= 1) return parts[0];
-    const lastInit = parts[parts.length - 1][0];
-    return `${parts[0]} ${lastInit}.`;
+    if (!isNarrow && raw.length <= 18) return raw;
+    let lastSurname = parts[parts.length - 1];
+    for (let i = parts.length - 1; i >= 1; i--) {
+      if (!NAME_CONNECTORS.has(parts[i].toLowerCase())) {
+        lastSurname = parts[i];
+        break;
+      }
+    }
+    return `${parts[0]} ${lastSurname[0].toUpperCase()}.`;
+  }
+
+  function shortStudentName(fullName) {
+    return formatWeekStudentName(fullName, true);
   }
 
   const startOfWeek = (s) => {
@@ -449,7 +465,6 @@ export function createCalendarV9({
         return;
       }
 
-      if (readStorage('campanella:cal:v9') === 'false') return;
       if (!document.querySelector('.cc-container')) return;
 
       const activeEl = document.activeElement;
@@ -751,15 +766,6 @@ export function createCalendarV9({
         dropdown.style.display = 'none';
       }
     });
-  }
-
-  function renderFlagBanner() {
-    return `
-      <div class="cc-flag-bar">
-        <span>📅 <b>Calendário novo</b> · Visão padrão (Dia, Semana, Mês e Ano).</span>
-        <button type="button" class="btn mini light" data-action="calSwitchToClassic">Voltar ao calendário clássico</button>
-      </div>
-    `;
   }
 
   function renderToolbar() {
@@ -1081,14 +1087,14 @@ export function createCalendarV9({
     `;
   }
 
-  // D54: Agrupa aulas/entrevistas sobrepostas em colunas lado a lado (máx. 3 + "+N")
+  // D54 + D83 (v8.9.8): Agrupa aulas/entrevistas sobrepostas em no máx. 2 colunas lado a lado + faixas "+N"
   function layoutDayEvents(rawEvents) {
     const events = rawEvents
       .map((ev) => {
         const startMin = asMinutes(ev.item.time);
         if (startMin == null) return null;
-        const dur = Number(ev.item.duration || (ev.kind === 'interview' ? 30 : 60));
-        return { ...ev, startMin, endMin: startMin + Math.max(15, dur) };
+        const dur = Math.max(15, Number(ev.item.duration || (ev.kind === 'interview' ? 30 : 60)));
+        return { ...ev, startMin, durMin: dur, endMin: startMin + dur };
       })
       .filter(Boolean)
       .sort((a, b) => a.startMin - b.startMin || (b.endMin - b.startMin) - (a.endMin - a.startMin));
@@ -1123,30 +1129,44 @@ export function createCalendarV9({
         }
         ev.col = col;
       }
-      const totalCols = colEnds.length;
-      const shownCols = Math.min(totalCols, 3);
+      const totalCols = Math.max(1, colEnds.length);
+      const hasOverflow = totalCols >= 3;
+      const shownCols = Math.min(totalCols, 2);
       const hidden = [];
       for (const ev of cluster) {
-        if (ev.col < 3) {
-          ev.displayCols = shownCols;
+        ev.totalCols = totalCols;
+        ev.displayCols = shownCols;
+        ev.hasOverflow = hasOverflow;
+        if (ev.col < 2) {
           visible.push(ev);
         } else {
           hidden.push(ev);
         }
       }
       if (hidden.length > 0) {
-        overflows.push({
-          count: hidden.length,
-          startMin: hidden[0].startMin,
-          hidden
-        });
+        hidden.sort((a, b) => a.startMin - b.startMin || (b.endMin - b.startMin) - (a.endMin - a.startMin));
+        let cur = null;
+        for (const h of hidden) {
+          if (!cur) {
+            cur = { startMin: h.startMin, endMin: h.endMin, hidden: [h] };
+          } else if (h.startMin < cur.endMin) {
+            cur.endMin = Math.max(cur.endMin, h.endMin);
+            cur.hidden.push(h);
+          } else {
+            overflows.push({ count: cur.hidden.length, startMin: cur.startMin, endMin: cur.endMin, hidden: cur.hidden });
+            cur = { startMin: h.startMin, endMin: h.endMin, hidden: [h] };
+          }
+        }
+        if (cur) {
+          overflows.push({ count: cur.hidden.length, startMin: cur.startMin, endMin: cur.endMin, hidden: cur.hidden });
+        }
       }
     }
 
     return { visible, overflows };
   }
 
-  // --- Week View (D83: cabeçalho+corpo rolam juntos, nome curto / modo aluno sem repetir nome) ---
+  // --- Week View (D83: cabeçalho+corpo rolam juntos, máx. 2 lado a lado + "+N", nome inteligente, horário íntegro) ---
   function renderWeekView() {
     const s = startOfWeek(state.selected);
     const weekDates = Array.from({ length: 7 }, (_, i) => shift(s, i));
@@ -1182,7 +1202,9 @@ export function createCalendarV9({
     const hours = Array.from({ length: maxHour - minHour }, (_, i) => minHour + i);
     const totalMinutes = (maxHour - minHour) * 60;
     const min = minHour * 60;
-    const bodyHeightPx = Math.max(540, hours.length * 60);
+    const hourPx = 60;
+    const bodyHeightPx = Math.max(540, hours.length * hourPx);
+    const pxPerMin = bodyHeightPx / totalMinutes;
 
     // D67: Linha do agora em America/Sao_Paulo (não fuso local da máquina)
     const nowMinutes = nowSaoPauloMinutes();
@@ -1266,7 +1288,7 @@ export function createCalendarV9({
                   !lessons.some((l) => l.teacher_id === s.teacher_id && asMinutes(l.time) < asMinutes(s.time) + Number(s.duration || 60) && asMinutes(s.time) < asMinutes(l.time) + Number(l.duration || 60))
               );
 
-              // D54: Agrupar aulas e entrevistas lado a lado
+              // D54 + D83: Máx. 2 cartões lado a lado + faixa "+N" disjunta
               const { visible: layoutEvents, overflows } = layoutDayEvents([
                 ...lessons.map((l) => ({ kind: 'lesson', item: l })),
                 ...interviews.map((iv) => ({ kind: 'interview', item: iv }))
@@ -1283,37 +1305,58 @@ export function createCalendarV9({
                     const sTime = asMinutes(b.start_time);
                     const eTime = asMinutes(b.end_time);
                     if (sTime == null || eTime == null) return '';
-                    const top = ((sTime - min) / totalMinutes) * 100;
-                    const height = Math.max(3, ((eTime - sTime) / totalMinutes) * 100);
-                    return `<div class="cc-block-banner ${state.highlightedBlockId === b.id ? 'is-highlighted' : ''}" style="position:absolute;top:${top}%;height:${height}%;left:2px;right:2px;z-index:3;" data-action="calBlockDetail" data-id="${b.id}" data-block-id="${safeAttr(b.id)}">${safe(b.reason)}</div>`;
+                    const topPx = (sTime - min) * pxPerMin;
+                    const heightPx = Math.max(16, (eTime - sTime) * pxPerMin - 2);
+                    return `<div class="cc-block-banner ${state.highlightedBlockId === b.id ? 'is-highlighted' : ''}" style="position:absolute;top:${topPx}px;height:${heightPx}px;left:2px;right:2px;z-index:3;" data-action="calBlockDetail" data-id="${b.id}" data-block-id="${safeAttr(b.id)}">${safe(b.reason)}</div>`;
                   }).join('')}
 
                   <!-- Free Available Slots -->
                   ${teacher && !state.studentId ? datedSlots.map((s) => {
                     const sTime = asMinutes(s.time);
                     if (sTime == null) return '';
-                    const top = ((sTime - min) / totalMinutes) * 100;
-                    const height = Math.max(4, (Number(s.duration || 60) / totalMinutes) * 100);
-                    return `<div class="cc-free-slot" style="top:${top}%;height:${height}%;" data-action="calSlotDetails" data-id="${s.id}" data-date="${d}" data-time="${safeAttr(niceTime(s.time))}"><span>${safe(niceTime(s.time))} Livre</span></div>`;
+                    const topPx = (sTime - min) * pxPerMin;
+                    const heightPx = Math.max(16, Number(s.duration || 60) * pxPerMin - 2);
+                    return `<div class="cc-free-slot" style="top:${topPx}px;height:${heightPx}px;" data-action="calSlotDetails" data-id="${s.id}" data-date="${d}" data-time="${safeAttr(niceTime(s.time))}"><span>${safe(niceTime(s.time))} Livre</span></div>`;
                   }).join('') : ''}
 
-                  <!-- Lessons & Interviews laid out side-by-side (D54 + D58 + D83) -->
+                  <!-- Lessons & Interviews laid out side-by-side (D54 + D58 + D83: máx. 2 + faixa "+N") -->
                   ${layoutEvents.map((ev) => {
-                    const top = ((ev.startMin - min) / totalMinutes) * 100;
-                    const height = Math.max(4.5, ((ev.endMin - ev.startMin) / totalMinutes) * 100);
-                    const widthPct = 100 / ev.displayCols;
-                    const leftPct = ev.col * widthPct;
-                    const posStyle = `top:${top}%;height:${height}%;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);right:auto;`;
-                    const narrowCls = ev.displayCols >= 3 ? 'is-narrow' : (ev.displayCols === 2 ? 'is-split' : '');
+                    const topPx = (ev.startMin - min) * pxPerMin;
+                    const rawHeightPx = (ev.endMin - ev.startMin) * pxPerMin;
+                    const heightPx = Math.max(16, rawHeightPx - 2);
+                    const isNarrow = ev.displayCols >= 2 || ev.hasOverflow;
+                    let hPos = 'left:2px;width:calc(100% - 4px);right:auto;';
+                    if (ev.hasOverflow) {
+                      hPos = ev.col === 0
+                        ? 'left:2px;width:calc(41% - 3px);right:auto;'
+                        : 'left:calc(41% + 1px);width:calc(41% - 3px);right:auto;';
+                    } else if (ev.displayCols === 2) {
+                      hPos = ev.col === 0
+                        ? 'left:2px;width:calc(50% - 3px);right:auto;'
+                        : 'left:calc(50% + 1px);width:calc(50% - 3px);right:auto;';
+                    }
+                    const posStyle = `top:${topPx}px;height:${heightPx}px;${hPos}`;
+                    const sizeCls = heightPx < 36 ? 'is-tight' : (heightPx < 54 ? 'is-compact' : '');
+                    const narrowCls = ev.hasOverflow ? 'is-narrow is-overflow-col' : (ev.displayCols === 2 ? 'is-narrow is-split' : '');
 
                     if (ev.kind === 'interview') {
                       const iv = ev.item;
-                      const fullTitle = `Entrevista · ${iv.student_name} · ${niceTime(iv.time)} (${Number(iv.duration || 30)} min)`;
+                      const ivStatus = iv.state === 'completed' ? 'Realizada' : 'Agendada';
+                      const fullTitle = `Entrevista · ${iv.student_name} · ${niceTime(iv.time)} (${ev.durMin} min) · ${ivStatus}`;
+                      const ivName = formatWeekStudentName(iv.student_name, isNarrow);
                       return `
-                        <button type="button" class="cc-card cc-status-interview ${narrowCls}" style="${posStyle}" data-action="calInterview" data-id="${iv.id}" title="${safeAttr(fullTitle)}">
-                          <strong>Entrevista · ${safe(shortStudentName(iv.student_name))}</strong>
-                          <span>${safe(niceTime(iv.time))} · ${Number(iv.duration || 30)}m</span>
-                          <small>${iv.state === 'completed' ? 'Realizada' : 'Agendada'}</small>
+                        <button type="button"
+                                class="cc-card cc-status-interview ${narrowCls} ${sizeCls}"
+                                style="${posStyle}"
+                                data-action="calInterview"
+                                data-id="${iv.id}"
+                                data-start-min="${ev.startMin}"
+                                data-end-min="${ev.endMin}"
+                                title="${safeAttr(fullTitle)}"
+                                aria-label="${safeAttr(fullTitle)}">
+                          <strong>${isNarrow ? safe(ivName) : `Entrevista · ${safe(ivName)}`}</strong>
+                          <span>${safe(niceTime(iv.time))}${isNarrow ? '' : ` · ${ev.durMin}m`}</span>
+                          ${!isNarrow && !sizeCls ? `<small>${ivStatus}</small>` : ''}
                         </button>
                       `;
                     }
@@ -1323,26 +1366,31 @@ export function createCalendarV9({
                     const isUnrecorded = l.status === 'scheduled' && l.date && l.date < today();
                     const canDrag = ['scheduled', 'reserved', 'needs_reschedule'].includes(l.status) && (!l.date || l.date >= today()) && (!teacherMode() || l.teacher_id === ui.teacherId);
                     const fullTitle = `${l.student_name} · ${niceTime(l.time)} · Aula ${l.lesson_number}/${l.total || '?'} · ${textStatus(l.status)}${canDrag ? ' (clique ou arraste)' : ''}`;
-                    // D83: Em modo aluno não repete o nome do aluno no cartão; em modo geral abrevia quando estreito
+                    // D83: Modo aluno não repete nome; modo geral usa formatação inteligente e horário sempre legível
                     const displayTitle = state.studentId
                       ? `${isMakeup ? '↺ ' : ''}${safe(niceTime(l.time))} · Aula ${l.lesson_number}/${safe(l.total || '?')}${l.has_report ? ' 📖' : ''}`
-                      : `${isMakeup ? '↺ ' : ''}${safe(ev.displayCols >= 2 ? shortStudentName(l.student_name) : l.student_name)}${l.has_report ? ' 📖' : ''}`;
+                      : `${isMakeup ? '↺ ' : ''}${safe(formatWeekStudentName(l.student_name, isNarrow))}${l.has_report ? ' 📖' : ''}`;
                     const displaySub = state.studentId
                       ? `${safe(textStatus(l.status))}${isUnrecorded ? ' · Falta registrar' : ''}`
-                      : `${safe(niceTime(l.time))} · #${l.lesson_number}/${safe(l.total || '?')}`;
+                      : (isNarrow
+                          ? safe(niceTime(l.time))
+                          : `${safe(niceTime(l.time))} · #${l.lesson_number}/${safe(l.total || '?')}`);
                     const displaySmall = state.studentId
-                      ? (l.course ? safe(l.course) : '')
-                      : `${safe(textStatus(l.status))}${isUnrecorded ? ' · <span class="cc-unrecorded-badge">!</span>' : ''}`;
+                      ? (l.course && !sizeCls ? safe(l.course) : '')
+                      : (!isNarrow && !sizeCls ? `${safe(textStatus(l.status))}${isUnrecorded ? ' · <span class="cc-unrecorded-badge">!</span>' : ''}` : '');
                     return `
                       <button type="button"
-                              class="cc-card ${statusCls} ${narrowCls} ${isUnrecorded ? 'is-unrecorded' : ''} ${canDrag ? 'is-draggable' : ''}"
+                              class="cc-card ${statusCls} ${narrowCls} ${sizeCls} ${isUnrecorded ? 'is-unrecorded' : ''} ${canDrag ? 'is-draggable' : ''}"
                               style="${posStyle}"
                               data-action="calLesson"
                               data-id="${l.id}"
                               data-lesson-time="${safeAttr(niceTime(l.time))}"
                               data-teacher-id="${safeAttr(l.teacher_id || '')}"
+                              data-start-min="${ev.startMin}"
+                              data-end-min="${ev.endMin}"
                               ${canDrag ? 'draggable="true"' : ''}
-                              title="${safeAttr(fullTitle)}">
+                              title="${safeAttr(fullTitle)}"
+                              aria-label="${safeAttr(fullTitle)}">
                         <strong>${displayTitle}</strong>
                         <span>${displaySub}</span>
                         ${displaySmall ? `<small>${displaySmall}</small>` : ''}
@@ -1350,17 +1398,24 @@ export function createCalendarV9({
                     `;
                   }).join('')}
 
-                  <!-- D54: Overflow "+N" quando houver mais de 3 aulas no mesmo horário -->
+                  <!-- D54 + D83: Cartão "+N" em faixa própria (máx. 2 visíveis + "+N" abre o Dia) -->
                   ${overflows.map((ov) => {
-                    const top = ((ov.startMin - min) / totalMinutes) * 100;
+                    const topPx = (ov.startMin - min) * pxPerMin;
+                    const heightPx = Math.max(16, (ov.endMin - ov.startMin) * pxPerMin - 2);
+                    const posStyle = `top:${topPx}px;height:${heightPx}px;left:calc(82% + 1px);width:calc(18% - 3px);right:auto;`;
+                    const summary = ov.hidden.map((h) => `${h.item.student_name || (h.kind === 'interview' ? 'Lead' : 'Aluno')} (${niceTime(h.item.time)})`).join('; ');
+                    const tip = `+${ov.count} aula(s) neste horário: ${summary} — clique para abrir o dia`;
                     return `
                       <button type="button"
-                              class="cc-overflow-badge"
-                              style="top:${top}%;"
-                              data-action="calV9OpenDayMenu"
+                              class="cc-overflow-badge cc-overflow-card"
+                              style="${posStyle}"
+                              data-action="calV9OpenDay"
                               data-date="${d}"
-                              title="Ver mais ${ov.count} aula(s) neste horário">
-                        +${ov.count}
+                              data-start-min="${ov.startMin}"
+                              data-end-min="${ov.endMin}"
+                              title="${safeAttr(tip)}"
+                              aria-label="${safeAttr(tip)}">
+                        <strong>+${ov.count}</strong>
                       </button>
                     `;
                   }).join('')}
@@ -2651,7 +2706,6 @@ export function createCalendarV9({
 
     return `
       <div class="cc-container">
-        ${renderFlagBanner()}
         ${renderToolbar()}
         ${renderMetrics()}
 
@@ -2849,16 +2903,12 @@ export function createCalendarV9({
       closeLegend();
       return;
     }
-    if (name === 'calSwitchToClassic') {
-      writeStorage('campanella:cal:v9', 'false');
-      toast('Retornando ao calendário clássico.');
-      rerender();
-      return;
-    }
-    if (name === 'calSwitchToV9') {
-      writeStorage('campanella:cal:v9', 'true');
-      toast('Calendário novo ativado.');
-      rerender();
+    if (name === 'calV9OpenDay') {
+      if (event) event.stopPropagation();
+      const targetDate = element.dataset.date || state.selected;
+      state.selected = targetDate;
+      if (v6.setSelected) v6.setSelected(targetDate);
+      await setMode('day');
       return;
     }
     if (name === 'calV9TeacherChange') {
@@ -2984,7 +3034,7 @@ export function createCalendarV9({
     openBatchStudentPauseModal,
     studentProfileCalendarView,
     getState: () => state,
-    isV9Enabled: () => readStorage('campanella:cal:v9') !== 'false',
+    isV9Enabled: () => true,
     classReport
   };
 }

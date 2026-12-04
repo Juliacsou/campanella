@@ -994,28 +994,31 @@ export function createClient(supaUrl, anonKey) {
     await new Promise((r) => setTimeout(r, 200));
     console.log('✓ [D79] Select de professor sem data-action, abre e filtra sem travar.');
 
-    // D83: Week view com 3 aulas simultâneas — unified scroll wrapper, nome curto, screenshot
+    // D83 (atualizado v8.9.8): Week view com 3 aulas simultâneas — unified scroll wrapper, máx. 2 lado a lado + "+1", nome curto
     await page.select('#calV9TeacherFilter', 'all');
     await page.evaluate((dt) => window.calendarV9.setDate(dt), dFuture1);
     await new Promise((r) => setTimeout(r, 250));
-    const d83Info = await page.evaluate(() => {
+    const d83Info = await page.evaluate((dt) => {
       const inner = document.querySelector('.cc-week-scroll-inner');
-      const cards = [...document.querySelectorAll('.cc-week-col .cc-card')];
+      const cards = [...document.querySelectorAll(`.cc-week-col[data-date="${dt}"] .cc-card`)];
+      const overflows = [...document.querySelectorAll(`.cc-week-col[data-date="${dt}"] .cc-overflow-card`)];
       const narrow = cards.filter((c) => c.classList.contains('is-narrow'));
       return {
         hasUnifiedWrapper: !!inner && !!inner.querySelector('.cc-week-head') && !!inner.querySelector('.cc-week-body'),
         cardCount: cards.length,
+        overflowCount: overflows.length,
         narrowCount: narrow.length,
         firstCardStrong: cards[0]?.querySelector('strong')?.textContent?.trim() || '',
         firstCardTitle: cards[0]?.getAttribute('title') || ''
       };
-    });
+    }, dFuture1);
     assert.equal(d83Info.hasUnifiedWrapper, true, 'D83: cc-week-scroll-inner deve envolver cabeçalho e corpo');
-    assert.ok(d83Info.narrowCount >= 3, `D83: esperava 3 cartões is-narrow lado a lado, obteve ${d83Info.narrowCount}`);
+    assert.equal(d83Info.narrowCount, 2, `D83 (v8.9.8): esperava 2 cartões is-narrow lado a lado + "+1", obteve ${d83Info.narrowCount}`);
+    assert.equal(d83Info.overflowCount, 1, `D83 (v8.9.8): esperava 1 cartão "+1", obteve ${d83Info.overflowCount}`);
     assert.ok(d83Info.firstCardStrong.includes('.'), `D83: nome curto esperado em cartão estreito, obteve "${d83Info.firstCardStrong}"`);
     assert.ok(d83Info.firstCardTitle.includes('Maria Oliveira Santos'), 'D83: title deve conter nome completo');
     await page.screenshot({ path: path.join(ARTIFACT_DIR, 'v895_d83_semana_3col.png'), fullPage: false });
-    console.log(`✓ [D83] Semana com 3 aulas simultâneas: wrapper único, nome curto "${d83Info.firstCardStrong}", sem overflow.`);
+    console.log(`✓ [D83/v8.9.8] Semana com 3 aulas simultâneas: wrapper único, 2 cartões + "+1", nome curto "${d83Info.firstCardStrong}".`);
 
     // D86 + D87: Trocar para aba Horários, escolher Prof 2, voltar para Agenda -> filtro global preservado
     await page.click('[data-action="calTeacherPage"][data-page="slots"]');
@@ -1042,25 +1045,20 @@ export function createClient(supaUrl, anonKey) {
     await new Promise((r) => setTimeout(r, 150));
     console.log('✓ [D86] Menu do dia no V9 respeita professor filtrado (2 aulas em vez de 3).');
 
-    // D84: Calendário clássico weekView — aulas simultâneas lado a lado (sem sobreposição)
-    await page.click('[data-action="calSwitchToClassic"]');
+    // D84 (adaptado v8.9.8): Calendário clássico foi removido; confirma ausência de calSwitchToClassic e
+    // layout lado a lado (máx. 2 + "+N") no V9 para as 3 aulas simultâneas de dFuture1
+    await page.select('#calV9TeacherFilter', 'all');
     await new Promise((r) => setTimeout(r, 250));
-    await page.evaluate((dt) => {
-      window.campanellaTest?.calendar?.setSelected?.(dt);
-      const weekBtn = document.querySelector('[data-action="calMode"][data-mode="week"]');
-      if (weekBtn) weekBtn.click();
-    }, dFuture1);
-    await new Promise((r) => setTimeout(r, 250));
-    const d84Info = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll('.cal-week-day-col .cal-week-card')];
+    const d84Info = await page.evaluate((dt) => {
+      const hasClassicSwitch = !!document.querySelector('[data-action="calSwitchToClassic"]');
+      const cards = [...document.querySelectorAll(`.cc-week-col[data-date="${dt}"] .cc-card`)];
+      const overflows = [...document.querySelectorAll(`.cc-week-col[data-date="${dt}"] .cc-overflow-card`)];
       const lefts = cards.map((c) => c.style.left);
-      const widths = cards.map((c) => c.style.width);
-      return { count: cards.length, uniqueLefts: new Set(lefts).size, lefts, widths };
-    });
-    assert.ok(d84Info.count >= 2 && d84Info.uniqueLefts >= 2, `D84: aulas simultâneas no clássico devem ficar lado a lado: ${JSON.stringify(d84Info)}`);
-    await page.click('[data-action="calSwitchToV9"]');
-    await new Promise((r) => setTimeout(r, 250));
-    console.log(`✓ [D84] Calendário clássico weekView colocou ${d84Info.count} aulas simultâneas lado a lado (${d84Info.uniqueLefts} colunas distintas).`);
+      return { hasClassicSwitch, count: cards.length, overflows: overflows.length, uniqueLefts: new Set(lefts).size, lefts };
+    }, dFuture1);
+    assert.equal(d84Info.hasClassicSwitch, false, 'v8.9.8: calSwitchToClassic não existe mais');
+    assert.ok(d84Info.count === 2 && d84Info.overflows === 1 && d84Info.uniqueLefts === 2, `D83/D84 (v8.9.8): 3 aulas simultâneas no V9 devem renderizar 2 colunas + "+1": ${JSON.stringify(d84Info)}`);
+    console.log(`✓ [D84/v8.9.8] Clássico removido; V9 exibiu ${d84Info.count} cartões lado a lado + ${d84Info.overflows} "+N".`);
 
     // D89 (legenda) + D90 (métrica clicável + sem "+" em bloqueado) + D91 (paleta distinta)
     await page.click('[data-action="calV9ToggleLegend"]');

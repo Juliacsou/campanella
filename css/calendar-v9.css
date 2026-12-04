@@ -106,31 +106,6 @@
   --cc-today-ring: #60a5fa;
 }
 
-/* Feature flag switcher banner */
-.cc-flag-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--cc-primary-light);
-  border: 1px solid var(--cc-primary);
-  border-radius: 8px;
-  padding: 8px 14px;
-  margin-bottom: 16px;
-  font-size: 13px;
-  color: var(--cc-text);
-  gap: 8px 12px;
-}
-html[data-theme="dark"] .cc-flag-bar,
-body.theme-dark .cc-flag-bar {
-  background: rgba(30, 58, 138, 0.36);
-  border-color: #60a5fa;
-  color: #f8fafc;
-}
-.cc-flag-bar button {
-  white-space: nowrap;
-}
-
 /* Calendar Container */
 .cc-container {
   display: flex;
@@ -261,11 +236,11 @@ body.theme-dark .cc-flag-bar {
 .cc-week-scroll-inner {
   display: flex;
   flex-direction: column;
-  min-width: 970px;
+  min-width: 1040px;
 }
 .cc-week-head {
   display: grid;
-  grid-template-columns: 60px repeat(7, minmax(130px, 1fr));
+  grid-template-columns: 60px repeat(7, minmax(140px, 1fr));
   border-bottom: 1px solid var(--cc-border);
   background: var(--bg-body, #f8fafc);
   position: sticky;
@@ -314,7 +289,7 @@ body.theme-dark .cc-flag-bar {
 /* Full Day / All Day row */
 .cc-week-allday-row {
   display: grid;
-  grid-template-columns: 60px repeat(7, minmax(130px, 1fr));
+  grid-template-columns: 60px repeat(7, minmax(140px, 1fr));
   border-bottom: 2px solid var(--cc-border);
   background: var(--bg-body, #f8fafc);
 }
@@ -348,12 +323,13 @@ body.theme-dark .cc-flag-bar {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  box-sizing: border-box;
 }
 
 /* Time Grid Body */
 .cc-week-body {
   display: grid;
-  grid-template-columns: 60px repeat(7, minmax(130px, 1fr));
+  grid-template-columns: 60px repeat(7, minmax(140px, 1fr));
   position: relative;
   min-height: 500px;
 }
@@ -398,6 +374,7 @@ body.theme-dark .cc-flag-bar {
   cursor: pointer;
   pointer-events: auto;
   z-index: 1;
+  box-sizing: border-box;
 }
 .cc-free-slot:hover {
   background: rgba(99, 102, 241, 0.08);
@@ -408,11 +385,13 @@ body.theme-dark .cc-flag-bar {
   position: absolute;
   left: 2px;
   right: 2px;
+  box-sizing: border-box;
   border-radius: 6px;
   padding: 4px 6px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
+  gap: 1px;
   overflow: hidden;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(0,0,0,0.05);
@@ -434,18 +413,23 @@ body.theme-dark .cc-flag-bar {
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.2;
+  min-width: 0;
 }
 .cc-card span {
   font-size: 11px;
-  opacity: 0.9;
+  opacity: 0.92;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.2;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 .cc-card small {
   font-size: 10px;
   font-weight: 600;
-  margin-top: 2px;
+  line-height: 1.15;
+  margin-top: 1px;
 }
 
 /* Card Status Themes */
@@ -1751,22 +1735,55 @@ input:checked + .cc-toggle-slider:before {
 .cc-week-time-col .cc-time-label:first-child {
   transform: translateY(2px);
 }
-.cc-overflow-badge {
+.cc-overflow-badge,
+.cc-overflow-card {
   position: absolute;
-  right: 4px;
-  z-index: 6;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--cc-primary, #4f46e5);
-  background: var(--cc-primary, #4f46e5);
-  color: #fff;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px dashed var(--cc-primary, #4f46e5);
+  background: var(--cc-primary-light, #eef2ff);
+  color: var(--cc-primary, #4f46e5);
+  font-family: inherit;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
+  line-height: 1;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
 }
-.cc-overflow-badge:hover {
-  filter: brightness(1.08);
+.cc-overflow-badge strong,
+.cc-overflow-card strong {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+.cc-overflow-badge:hover,
+.cc-overflow-card:hover {
+  background: var(--cc-primary, #4f46e5);
+  color: #ffffff;
+  transform: translateY(-1px);
+  z-index: 5;
+}
+html[data-theme="dark"] .cc-overflow-badge,
+html[data-theme="dark"] .cc-overflow-card,
+body.theme-dark .cc-overflow-badge,
+body.theme-dark .cc-overflow-card {
+  background: rgba(30, 58, 138, 0.45);
+  border-color: #818cf8;
+  color: #e0e7ff;
+}
+html[data-theme="dark"] .cc-overflow-badge:hover,
+html[data-theme="dark"] .cc-overflow-card:hover,
+body.theme-dark .cc-overflow-badge:hover,
+body.theme-dark .cc-overflow-card:hover {
+  background: #4f46e5;
+  color: #ffffff;
 }
 
 .cc-card.is-draggable,
@@ -1839,7 +1856,7 @@ body.theme-dark .cc-drawer-pending-item {
 }
 
 /* ==============================================================================
-   v8.9.5 — D83 Week Card Ellipsis, D91/C.4 Palette, D92 Profile Tabs, Parte C
+   v8.9.5 + v8.9.8 — D83 Week Card Layout & Ellipsis, D91/C.4 Palette, D92 Tabs
    ============================================================================== */
 
 /* D83: Texto limpo e sem corte feio em cartões lado a lado da Semana */
@@ -1848,14 +1865,42 @@ body.theme-dark .cc-drawer-pending-item {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cc-card.is-compact {
+  padding: 3px 6px;
+  gap: 1px;
+}
+.cc-card.is-compact small {
+  display: none;
+}
+.cc-card.is-tight {
+  padding: 2px 5px;
+  gap: 0;
+}
+.cc-card.is-tight strong {
+  font-size: 11px;
+  line-height: 1.15;
+}
+.cc-card.is-tight span {
+  font-size: 10px;
+  line-height: 1.15;
+}
+.cc-card.is-tight small {
+  display: none;
+}
 .cc-card.is-narrow {
   padding: 3px 4px;
+  gap: 1px;
 }
 .cc-card.is-narrow strong {
   font-size: 11px;
+  line-height: 1.2;
 }
 .cc-card.is-narrow span {
-  font-size: 10px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  overflow: visible;
+  text-overflow: clip;
+  font-variant-numeric: tabular-nums;
 }
 .cc-card.is-narrow small {
   display: none;
