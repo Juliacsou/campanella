@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.8';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.8';
-import {createClassReport} from './class-report.js?v=8.9.8';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.8';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.9';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.9';
+import {createClassReport} from './class-report.js?v=8.9.9';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.9';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -11,7 +11,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  const studentPortal = createStudentPortalTeamController({sb,showModal,toast,school:()=>ui.schoolId});
  const weekNames=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
  const shortDays=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
- let state={selected:today(),mode:'week',teacher:'all',slotsTeacher:null,snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',profileMainTab:'sobre',profileReportSubtab:'diary',profileCalTab:'year',studentId:null,studentProfile:null,studentReports:[],highlightedBlockId:null,rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
+ let state={selected:today(),mode:'week',teacher:'all',slotsTeacher:null,snapshot:null,loading:false,inviteToken:null,page:'agenda',settingsTab:'profile',profileMainTab:'sobre',profileReportSubtab:'diary',profileCalTab:'year',studentId:null,studentProfile:null,studentProfileError:null,openStudentSeq:0,studentReports:[],highlightedBlockId:null,rescheduleLesson:null,rescheduleDate:null,rescheduleSnapshot:null,rescheduleChoice:null,rescheduleNote:''};
  const call=async (method,params={})=>{const {data,error}=await sb.rpc(method,params);if(error)throw error;return data;};
  const iso=(d)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  const parse=(s)=>new Date((s||today())+'T12:00:00');
@@ -98,8 +98,10 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   }
  }
  function clearStudentState(){
+  state.openStudentSeq++;
   state.studentId=null;
   state.studentProfile=null;
+  state.studentProfileError=null;
   state.studentReports=[];
   if(v9&&typeof v9.clearStudentMode==='function')v9.clearStudentMode(false);
   if(v9&&typeof v9.invalidateCaches==='function')v9.invalidateCaches();
@@ -1093,34 +1095,69 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  }
  async function openStudent(id,show=true,opts={}){
   if(!id)throw new Error('Aluno não identificado.');
-  if(!state.snapshot||state.snapshotSchool!==school())await load();
+  const req=++state.openStudentSeq;
   const changedStudent=state.studentId!==id;
+  state.studentProfileError=null;
   if(changedStudent){
+   state.studentId=id;
+   state.studentProfile=null;
+   state.studentReports=[];
    state.studentLessonsTab='future';
    if(opts?.tab)setProfileTab(opts.tab);
    else if(show)setProfileTab('sobre');
    if(v9&&v9.clearSelection)v9.clearSelection();
+   if(show){
+    if(teacherMode()){state.page='student-profile';renderCalendar();}
+    else{ui.studentReturnPage=ui.page==='student-profile'?(ui.studentReturnPage||'directory'):ui.page;ui.studentId=id;ui.page='student-profile';render();}
+   }
   }else if(opts?.tab){
    setProfileTab(opts.tab);
   }
-  const [profile, reports] = await Promise.all([
-   call('calendar_student_profile',{p_school:school(),p_student:id}),
-   call('student_reports_list',{p_school:school(),p_student:id}).catch(()=>[])
-  ]);
-  state.studentId=id;
-  state.studentProfile=profile;
-  state.studentReports=Array.isArray(reports)?reports:[];
-  // D82: pré-carregar resumos anuais de todos os anos cobertos pelos contratos e aulas do aluno
-  if(v9&&v9.ensureStudentYearsLoaded){
-   await v9.ensureStudentYearsLoaded(profile).catch(()=>{});
+  try{
+   if(!state.snapshot||state.snapshotSchool!==school()){
+    await load();
+    if(req!==state.openStudentSeq)return null;
+   }
+   const [profile, reports] = await Promise.all([
+    call('calendar_student_profile',{p_school:school(),p_student:id}),
+    call('student_reports_list',{p_school:school(),p_student:id}).catch(()=>[])
+   ]);
+   if(req!==state.openStudentSeq)return null;
+   state.studentId=id;
+   state.studentProfile=profile;
+   state.studentReports=Array.isArray(reports)?reports:[];
+   state.studentProfileError=null;
+   // D82: pré-carregar resumos anuais de todos os anos cobertos pelos contratos e aulas do aluno
+   if(v9&&v9.ensureStudentYearsLoaded){
+    await v9.ensureStudentYearsLoaded(profile).catch(()=>{});
+    if(req!==state.openStudentSeq)return null;
+   }
+   if(show){if(teacherMode()){state.page='student-profile';renderCalendar();}else{ui.studentReturnPage=ui.page==='student-profile'?(ui.studentReturnPage||'directory'):ui.page;ui.studentId=id;ui.page='student-profile';render();}}
+   return profile;
+  }catch(err){
+   if(req!==state.openStudentSeq)return null;
+   state.studentProfile=null;
+   state.studentReports=[];
+   state.studentProfileError=err?.message||'Não foi possível carregar o perfil do aluno.';
+   if(show){
+    if(teacherMode()){state.page='student-profile';renderCalendar();}
+    else{ui.studentId=id;ui.page='student-profile';render();}
+   }
+   throw err;
   }
-  if(show){if(teacherMode()){state.page='student-profile';renderCalendar();}else{ui.studentReturnPage=ui.page;ui.studentId=id;ui.page='student-profile';render();}}
-  return profile;
  }
  const lessonSort=(a,b)=>(a.date||a.original_date||'9999-12-31').localeCompare(b.date||b.original_date||'9999-12-31')||String(a.time||'').localeCompare(String(b.time||''));
  function studentProfileView(admin=false,adminSections=null){
+  if(state.studentProfileError){
+   const retryBtn=admin
+    ?`<button type="button" class="btn" data-action="retryStudentProfile">Tentar de novo</button>`
+    :`<button type="button" class="btn" data-action="calOpenStudent" data-id="${safeAttr(state.studentId||'')}">Tentar de novo</button>`;
+   return `<section class="panel cal-section" style="padding:28px;text-align:center;"><p style="color:#b91c1c;font-weight:600;margin-bottom:8px">Não foi possível carregar o perfil do aluno.</p><p class="muted" style="margin-bottom:16px">${safe(state.studentProfileError)}</p>${retryBtn}</section>`;
+  }
   const profile=state.studentProfile;
-  if(!profile)return '<section class="panel cal-section"><p>Selecione um aluno para abrir o histórico.</p></section>';
+  if(!profile||(state.studentId&&profile.id!==state.studentId)){
+   return `<section class="panel cal-section" style="padding:28px;text-align:center;"><p class="muted">Carregando perfil…</p></section>`;
+  }
   const contracts=profile.contracts||[];
   const all=contracts.flatMap(c=>(c.lessons||[]).map(l=>({...l,contract:c}))).sort(lessonSort);
   const completed=all.filter(l=>l.status==='completed');
@@ -1271,15 +1308,15 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const habitualSlots=(state.studentProfile?.current_slots||[]).map(s=>`${shortDays[s.weekday]} às ${niceTime(s.time)}`).join(' e ')||'o horário atual';
   if(!hasUntil){
    if(!fromVal||fromVal<=today()){
-    summary.innerHTML=`Todas as próximas aulas regulares passarão definitivamente para <strong>${safe(chosenLabel)}</strong>.`;
+    summary.innerHTML=`Todas as próximas aulas regulares a partir de <strong>${dateBR(fromVal||today())}</strong> passarão definitivamente para <strong>${safe(chosenLabel)}</strong>. Cada aula muda de dia dentro da mesma semana; aulas sem vaga na semana ficam em <strong>A reagendar</strong>.`;
    }else{
-    summary.innerHTML=`As aulas anteriores a <strong>${dateBR(fromVal)}</strong> permanecem em <strong>${safe(habitualSlots)}</strong>. A partir de <strong>${dateBR(fromVal)}</strong>, passam definitivamente para <strong>${safe(chosenLabel)}</strong>.`;
+    summary.innerHTML=`As aulas anteriores a <strong>${dateBR(fromVal)}</strong> permanecem em <strong>${safe(habitualSlots)}</strong>. A partir de <strong>${dateBR(fromVal)}</strong>, passam definitivamente para <strong>${safe(chosenLabel)}</strong> (cada aula muda de dia dentro da mesma semana; aulas sem vaga na semana ficam em <strong>A reagendar</strong>).`;
    }
   }else if(fromVal&&untilVal&&fromVal===untilVal){
    const d=parse(fromVal),dow=d.getDay(),mon=shift(fromVal,dow===0?-6:1-dow),sun=shift(mon,6),nextMon=shift(mon,7);
-   summary.innerHTML=`Alteração temporária somente na semana de <strong>${dateBR(mon)} a ${dateBR(sun)}</strong> para <strong>${safe(chosenLabel)}</strong>. A partir de <strong>${dateBR(nextMon)}</strong>, volta automaticamente para <strong>${safe(habitualSlots)}</strong>.`;
+   summary.innerHTML=`Alteração temporária somente a partir de <strong>${dateBR(fromVal)}</strong> na semana de <strong>${dateBR(mon)} a ${dateBR(sun)}</strong> para <strong>${safe(chosenLabel)}</strong> (aulas anteriores a ${dateBR(fromVal)} permanecem em ${safe(habitualSlots)}). A partir de <strong>${dateBR(nextMon)}</strong>, volta automaticamente para <strong>${safe(habitualSlots)}</strong>.`;
   }else if(fromVal&&untilVal){
-   summary.innerHTML=`Alteração temporária: de <strong>${dateBR(fromVal)}</strong> até <strong>${dateBR(untilVal)}</strong> as aulas serão em <strong>${safe(chosenLabel)}</strong>. Após essa data, voltam automaticamente para <strong>${safe(habitualSlots)}</strong>.`;
+   summary.innerHTML=`Alteração temporária: as aulas anteriores a <strong>${dateBR(fromVal)}</strong> permanecem em <strong>${safe(habitualSlots)}</strong>; de <strong>${dateBR(fromVal)}</strong> até <strong>${dateBR(untilVal)}</strong> passam para <strong>${safe(chosenLabel)}</strong> (dentro da mesma semana). Após essa data, voltam automaticamente para <strong>${safe(habitualSlots)}</strong>.`;
   }else{
    summary.textContent='Informe a data de início e a data de fim dessa alteração.';
   }
@@ -1683,16 +1720,24 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(['cal_has_until_date','cal_from_date','cal_until_date','cal_student_slot'].includes(element.name)&&element.form?.id==='calStudentSlotsForm'){updateStudentScheduleModeUI(element.form);return;}
   if(element.name==='teacher_id'&&['manualEnrollmentForm','crmLeadFicheForm','renewForm','contractAddendumForm'].includes(element.form?.id)){updateFormPicker(element.form);return autoPreview(element.form);}
   if(element.name==='start_date'){
+   const isOngoing=element.form?.elements.enrollment_origin?.value==='ongoing'||element.form?.dataset.ongoing==='1';
    if(element.form?.elements.cal_start_date)element.form.elements.cal_start_date.value=element.value;
-   if(element.form?.elements.end_date&&element.form.elements.enrollment_mode?.value!=='recurrence')element.form.elements.end_date.dataset.calManualEdited='0';
+   if(!isOngoing&&element.form?.elements.enrollment_mode?.value!=='recurrence'){
+    if(element.form?.elements.end_date)element.form.elements.end_date.dataset.calManualEdited='0';
+    if(element.form?.elements.cal_manual_end)element.form.elements.cal_manual_end.dataset.calManualEdited='0';
+   }
    return autoPreview(element.form);
   }
   if(['cal_slot','cal_start_date','lessons_count'].includes(element.name)){
+   const isOngoing=element.form?.elements.enrollment_origin?.value==='ongoing'||element.form?.dataset.ongoing==='1';
    if(element.name==='cal_slot'&&element.form?.elements.enrollment_mode?.value==='recurrence'){
     const checked=element.form.querySelectorAll('input[name="cal_slot"]:checked').length;
     if(element.form.elements.weekly_frequency)element.form.elements.weekly_frequency.value=checked||'1';
    }
-   if(element.form?.elements.end_date&&element.form.elements.enrollment_mode?.value!=='recurrence')element.form.elements.end_date.dataset.calManualEdited='0';
+   if(!isOngoing&&element.form?.elements.enrollment_mode?.value!=='recurrence'){
+    if(element.form?.elements.end_date)element.form.elements.end_date.dataset.calManualEdited='0';
+    if(element.form?.elements.cal_manual_end)element.form.elements.cal_manual_end.dataset.calManualEdited='0';
+   }
    return autoPreview(element.form);
   }
   if(element.name==='end_date'&&element.form?.querySelector('.cal-enrollment')){
@@ -1761,15 +1806,15 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
     if(!rawFrom||!rawUntil)throw new Error('Informe a data de início e a data de fim dessa alteração.');
     if(rawUntil<rawFrom)throw new Error('A data de fim não pode ser anterior à data de início.');
     fromDate=rawFrom;untilDate=rawUntil;
-   }else if(rawFrom&&rawFrom>today()){
+   }else if(rawFrom){
     fromDate=rawFrom;
    }
-   const hasDiffFutureLessons=(profile.contracts||[]).some(c=>c.status==='signed'&&(c.lessons||[]).some(l=>['scheduled','reserved'].includes(l.status)&&l.date>=today()&&!l.manual_override&&((l.slot_id&&!selected.includes(l.slot_id))||(l.teacher_id&&l.teacher_id!==newTeacher))));
-   if(!fromDate&&!untilDate&&!teacherChanged&&!hasDiffFutureLessons&&selected.length===(profile.slot_ids||[]).length&&selected.every(v=>(profile.slot_ids||[]).includes(v))){closeModal();return;}
+   const hasDiffFutureLessons=(profile.contracts||[]).some(c=>c.status==='signed'&&(c.lessons||[]).some(l=>['scheduled','reserved'].includes(l.status)&&l.date>=(fromDate||today())&&!l.manual_override&&((l.slot_id&&!selected.includes(l.slot_id))||(l.teacher_id&&l.teacher_id!==newTeacher))));
+   if(!untilDate&&!teacherChanged&&!hasDiffFutureLessons&&selected.length===(profile.slot_ids||[]).length&&selected.every(v=>(profile.slot_ids||[]).includes(v))){closeModal();return;}
    const periodNote=untilDate?(fromDate===untilDate?` somente na semana de ${dateBR(fromDate)} (voltando ao horário habitual na semana seguinte)`:` de ${dateBR(fromDate)} até ${dateBR(untilDate)} (voltando ao horário habitual depois)`):fromDate?` a partir de ${dateBR(fromDate)}`:'';
    const message=teacherChanged?
-    `Transferir ${profile.name} de ${teacherName(oldTeacher)} para ${teacherName(newTeacher)}${periodNote}? As aulas futuras regulares passarão para os horários escolhidos do novo professor. Aulas já realizadas continuarão associadas ao professor anterior e os reagendamentos individuais futuros precisarão ser combinados novamente. Os contratos assinados não serão alterados.`:
-    `Alterar os horários semanais de ${profile.name}${periodNote}? As aulas futuras regulares serão recalculadas nos horários escolhidos. Aulas realizadas e reagendamentos individuais serão preservados. Os demais alunos não serão afetados.`;
+    `Transferir ${profile.name} de ${teacherName(oldTeacher)} para ${teacherName(newTeacher)}${periodNote}? As aulas anteriores a ${dateBR(fromDate||today())} não serão alteradas. A partir dessa data, cada aula muda de dia dentro da mesma semana para os horários escolhidos do novo professor; aulas sem vaga na semana ficam em A reagendar. Os contratos assinados não serão alterados.`:
+    `Alterar os horários semanais de ${profile.name}${periodNote}? As aulas anteriores a ${dateBR(fromDate||today())} não serão alteradas. A partir dessa data, cada aula muda de dia dentro da mesma semana para os horários escolhidos; aulas sem vaga na semana ficam em A reagendar. Aulas realizadas e reagendamentos individuais serão preservados.`;
    if(!await window.campanellaConfirm(message,teacherChanged?'Transferir professor responsável':'Alterar agenda do aluno',teacherChanged?'Confirmar transferência':'Confirmar alteração'))return;
    const rpcArgs={p_school:school(),p_student:profile.id,p_teacher:newTeacher,p_slots:selected};
    if(fromDate){rpcArgs.p_from_date=fromDate;rpcArgs.p_until_date=untilDate;}
@@ -1977,7 +2022,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   getOnboardingSnapshot:()=>state.snapshot,studentSchedulePicker,studentSlotChoices,computeBulkSlotPlan,
   studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
   openDayMenu,openFitRescheduleModal,openPendingReschedulesModal,openStudentScheduleModal,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
-  getProfileTab,setProfileTab,getStudentProfileId:()=>state.studentProfile?.id||null,
+  getProfileTab,setProfileTab,getStudentProfileId:()=>state.studentProfile?.id||null,getStudentProfileError:()=>state.studentProfileError||null,
   getSelected:()=>state.selected,setSelected:(d)=>{state.selected=d;},
   dayView,selectedTeacher:()=>selectedTeacher(),v9,classReport,
   async updateTeacherProfile(name){const n=String(name||'').trim();if(n.length<2||n.length>120)throw new Error('Informe um nome válido.');await call('calendar_update_my_teacher_name',{p_school:school(),p_name:n});await load();}};

@@ -29,13 +29,15 @@
   --cc-absent-border: #dc2626;
   --cc-absent-text: #991b1b;
 
-  --cc-pending-bg: #ecfdf5;
-  --cc-pending-border: #10b981;
-  --cc-pending-text: #065f46;
+  /* D91: A reagendar (amarelo) distinto de Realizada (verde) */
+  --cc-pending-bg: #fef9c3;
+  --cc-pending-border: #ca8a04;
+  --cc-pending-text: #713f12;
 
-  --cc-makeup-bg: #bbf7d0;
-  --cc-makeup-border: #16a34a;
-  --cc-makeup-text: #14532d;
+  /* D91: Reposição (ciano) distinta de Realizada (verde) */
+  --cc-makeup-bg: #cffafe;
+  --cc-makeup-border: #0891b2;
+  --cc-makeup-text: #164e63;
 
   --cc-cancelled-bg: #ffedd5;
   --cc-cancelled-border: #ea580c;
@@ -56,7 +58,7 @@
   --cc-today-ring: #1d4ed8;
 }
 
-[data-theme="dark"] {
+[data-theme="dark"], body.theme-dark {
   --cc-bg: #1e293b;
   --cc-border: #334155;
   --cc-text: #f8fafc;
@@ -79,13 +81,15 @@
   --cc-absent-border: #f87171;
   --cc-absent-text: #fee2e2;
 
-  --cc-pending-bg: #064e3b;
-  --cc-pending-border: #34d399;
-  --cc-pending-text: #d1fae5;
+  /* D91 dark: A reagendar (amarelo) */
+  --cc-pending-bg: #422006;
+  --cc-pending-border: #facc15;
+  --cc-pending-text: #fef9c3;
 
-  --cc-makeup-bg: #14532d;
-  --cc-makeup-border: #4ade80;
-  --cc-makeup-text: #dcfce7;
+  /* D91 dark: Reposição (ciano) */
+  --cc-makeup-bg: #083344;
+  --cc-makeup-border: #22d3ee;
+  --cc-makeup-text: #cffafe;
 
   --cc-cancelled-bg: #431407;
   --cc-cancelled-border: #fb923c;

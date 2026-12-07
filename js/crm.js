@@ -1,5 +1,6 @@
 // CAMPANELLA V2 | CRM & Pipeline Personalizável + Tags Coloridas + Agenda Docente.
-import {$,$$,safe,today,dateBR,onlyDigits,formData,randomToken,sha256} from './utils.js?v=8.9.8';
+import {$,$$,safe,today,dateBR,onlyDigits,formData,randomToken,sha256} from './utils.js?v=8.9.9';
+import {isoDate} from './csv.js?v=8.9.9';
 
 // Mantido apenas para compatibilidade caso algum script externo importe CRM_STAGES
 export const CRM_STAGES={
@@ -52,6 +53,7 @@ const CRM_ICONS={
  link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
  copy:'<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
  send:'<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+ trash:'<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
  x:'<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
 };
 const crmIcon=(name,size=15)=>`<svg class="crm-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CRM_ICONS[name]||CRM_ICONS.check}</svg>`;
@@ -135,7 +137,8 @@ export function decodeBudgetData(str){
  }
 }
 
-export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,errors,lookup,ficheCreatedPopup,createInterviewInviteLink,startBusy,finishBusy,isBusy,saveInterview,getCalendar,resolveSchoolAdminsList}){
+export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,errors,lookup,ficheCreatedPopup,createInterviewInviteLink,startBusy,finishBusy,isBusy,saveInterview,getCalendar,resolveSchoolAdminsList,canAdmin}){
+ const isAdmin=()=>typeof canAdmin==='function'?!!canAdmin():ui.role==='admin';
  const state={tab:'open',mode:'board',search:'',column:'all',tag:'all',source:'all',service:'all',region:'all',interview:'all',period:'all',sort:'activity',lead:null,detailTab:'data',editingFicheLeadId:null,ficheKind:null,showBudgetLinkForLeadId:null,importRows:[],editingColId:null,editingTagId:null,dragLeadId:null,filtersOpen:false};
  const currentSchoolName=()=>(ui.schools||[]).find(s=>s.id===ui.schoolId)?.name||ui.schoolName||'CAMPANELLA';
 
@@ -374,7 +377,48 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
    const found=cols.find(c=>c.id===l.crm_column_id);
    if(found)return found;
   }
+  const effOutcome=l?.status==='convertido'?'won':(l?.crm_outcome||'open');
+  if(effOutcome!=='open')return null;
   return cols.find(c=>c.auto_trigger==='lead_created')||cols[0];
+ };
+
+ const syncLocalLead=saved=>{
+  if(!saved||!saved.id)return;
+  if(!Array.isArray(db.leads))db.leads=[];
+  const idx=db.leads.findIndex(x=>x.id===saved.id);
+  if(idx>=0)db.leads[idx]={...db.leads[idx],...saved};
+  else db.leads.unshift(saved);
+ };
+
+ const removeLocalLead=leadId=>{
+  if(!leadId)return;
+  if(Array.isArray(db.leads))db.leads=db.leads.filter(x=>x.id!==leadId);
+  if(Array.isArray(db.crm_followups))db.crm_followups=db.crm_followups.filter(x=>x.lead_id!==leadId);
+  if(Array.isArray(db.crm_appointments))db.crm_appointments=db.crm_appointments.filter(x=>x.lead_id!==leadId);
+  if(Array.isArray(db.crm_activities))db.crm_activities=db.crm_activities.filter(x=>x.lead_id!==leadId);
+  if(Array.isArray(db.interviews))db.interviews=db.interviews.filter(x=>x.lead_id!==leadId);
+  if(Array.isArray(db.interview_invites))db.interview_invites=db.interview_invites.filter(x=>x.lead_id!==leadId);
+ };
+
+ const leadFollowups=id=>(db.crm_followups||[]).filter(f=>f.lead_id===id);
+ const nextPendingFollowup=id=>leadFollowups(id)
+  .filter(f=>f.state==='pending'&&f.due_on)
+  .sort((a,b)=>String(a.due_on).localeCompare(String(b.due_on)))[0]||null;
+
+ const isLeadConvertedOrLinked=l=>{
+  if(!l)return false;
+  if(l.status==='convertido')return true;
+  if((db.students||[]).some(s=>s.lead_id===l.id))return true;
+  if((db.contracts||[]).some(c=>c.lead_id===l.id))return true;
+  return false;
+ };
+
+ const parseImportDate=raw=>{
+  const s=String(raw||'').trim();
+  if(!s)return {iso:null,valid:true,raw:''};
+  const d=isoDate(s);
+  if(!d||d==='INVALID_DATE'||!/^\d{4}-\d{2}-\d{2}$/.test(d))return {iso:null,valid:false,raw:s};
+  return {iso:d,valid:true,raw:s};
  };
 
  const columnForTrigger=trigger=>{
@@ -532,6 +576,7 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
  function leadCard(l){
   const appt=nextInterview(l.id);
   const lastAppt=appts(l.id)[0];
+  const nextFu=nextPendingFollowup(l.id);
   const fiche=hasFiche(l);
   const tags=leadTags(l);
   const isDuo=l.kind==='dupla'||!!l.student2_name;
@@ -541,6 +586,7 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
    ${tags.length?`<div class="crm-card-tags">${tags.map(renderTagBadge).join('')}</div>`:''}
    ${l.crm_service||l.phone?`<div class="crm-muted">${safe([l.crm_service,l.phone].filter(Boolean).join(' · '))}</div>`:''}
    ${l.crm_last_contact_on?`<div class="crm-card-foot"><span class="crm-mini-date">Último contato: ${shortDate(l.crm_last_contact_on)}</span></div>`:''}
+   ${nextFu?.due_on?`<div class="crm-card-followup" title="${safe(nextFu.note||'Retorno agendado')}">${crmIcon('calendar',12)} <span>Retorno: ${shortDate(nextFu.due_on)}</span></div>`:''}
    ${appt?`<div class="crm-card-interview">${crmIcon('calendar',13)} <span>${dateTime(appt.scheduled_at)} · ${safe(interviewerName(appt.teacher_id))}</span></div>`:lastAppt?.state==='completed'?`<div class="crm-card-interview is-done">${crmIcon('checkCircle',13)} <span>Entrevista realizada · ${safe(interviewerName(lastAppt.teacher_id))}</span></div>`:''}
   </article>`;
  }
@@ -627,14 +673,19 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
    state.showBudgetLinkForLeadId=null;
   }
   const activeTab=state.detailTab||'data';
+  const effOutcome=l.status==='convertido'?'won':(l.crm_outcome||'open');
   const a=nextInterview(id),lastAppt=appts(id)[0],history=acts(id).filter(x=>x.kind!=='followup'),appointments=appts(id);
+  const nextFu=nextPendingFollowup(id);
   const linked=(db.contracts||[]).filter(c=>c.lead_id===id),signed=linked.some(c=>c.status==='signed');
   const fiche=filledFiche(l),ficheStarted=hasFiche(l);
   const wa=formatWhats(l.phone),cleanPhone=clean(l.phone);
-  const cols=pipelineColumns(),currentCol=resolveColumnForLead(l);
+  const cols=pipelineColumns(),currentCol=effOutcome==='open'?resolveColumnForLead(l):null;
   const tags=allTags(),assignedTagIds=new Set(Array.isArray(l.crm_tag_ids)?l.crm_tag_ids:[]);
   const isDuo=l.kind==='dupla'||!!l.student2_name;
   const displayName=isDuo?`${l.name} & ${l.student2_name||'2º Aluno'}`:l.name;
+  const canDeleteLead=isAdmin();
+  const deleteBlocked=isLeadConvertedOrLinked(l);
+  const deleteBlockedReason='Este lead já virou aluno/matrícula e não pode ser excluído. Para tirá-lo do quadro, use Não convertido ou Fechado.';
 
   const activeTeachers=(db.teachers||[]).filter(t=>t.active!==false);
   const scheduledTeacher=a?.teacher_id||'';
@@ -657,8 +708,9 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
        <h2>${safe(displayName)}</h2>
        <div class="crm-detail-meta">
         ${isDuo?pill('Dupla (2 alunos)','signed'):''}
-        ${currentCol?pill('Coluna: '+currentCol.name,'soft'):''}
-        ${pill(l.crm_outcome==='won'?'Negócio fechado':l.crm_outcome==='lost'?'Não convertido':'Em andamento',l.crm_outcome==='open'?'green':'neutral')}
+        ${effOutcome==='open'&&currentCol?pill('Coluna: '+currentCol.name,'soft'):''}
+        ${pill(effOutcome==='won'?'Negócio fechado':effOutcome==='lost'?'Não convertido':'Em andamento',effOutcome==='open'?'green':'neutral')}
+        ${nextFu?.due_on?pill('Próximo retorno: '+shortDate(nextFu.due_on),'warm'):''}
         ${ficheStarted?pill(fiche?'Orçamento preenchido':'Orçamento em aberto','green'):'' }
         ${leadTags(l).map(renderTagBadge).join('')}
        </div>
@@ -717,6 +769,9 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
        <h3>Dados cadastrais do lead</h3>
        <div class="crm-section-title-actions">
         ${btn('crmEdit',crmIcon('edit',15),id,'subtle crm-btn-icon-only','title="Editar dados do lead" aria-label="Editar dados do lead"')}
+        ${canDeleteLead?(deleteBlocked
+         ?`<button class="crm-btn danger crm-delete-lead-btn" type="button" disabled title="${safe(deleteBlockedReason)}" aria-label="${safe(deleteBlockedReason)}">${crmIcon('trash',14)} Excluir lead</button>`
+         :btn('crmDeleteLead',`${crmIcon('trash',14)} Excluir lead`,id,'danger crm-delete-lead-btn','title="Excluir lead permanentemente"')):''}
        </div>
       </div>
       <div class="crm-lead-data-grid">
@@ -728,8 +783,9 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
        <div class="crm-data-item"><span>UF / Região</span><strong>${safe(l.crm_region||'—')}</strong></div>
        <div class="crm-data-item"><span>Primeiro contato</span><strong>${shortDate(l.crm_first_contact_on)}</strong></div>
        <div class="crm-data-item"><span>Último contato</span><strong>${shortDate(l.crm_last_contact_on)}</strong></div>
-       ${cols.length&&l.crm_outcome==='open'?`<div class="crm-data-item"><span>Coluna na pipeline</span><select id="crmLeadColumnSelect" data-lead="${safe(id)}" class="crm-inline-col-select">${cols.map(c=>`<option value="${safe(c.id)}" ${c.id===currentCol?.id?'selected':''}>${safe(c.name)}</option>`).join('')}</select></div>`:''}
-       ${l.crm_outcome==='lost'?`<div class="crm-data-item"><span>Motivo do não fechamento</span><strong>${safe(l.crm_loss_reason||'Não informado')}</strong></div>`:''}
+       ${nextFu?.due_on?`<div class="crm-data-item"><span>Próximo retorno</span><strong>${shortDate(nextFu.due_on)}${nextFu.channel?` · ${safe(nextFu.channel)}`:''}</strong></div>`:''}
+       ${cols.length&&effOutcome==='open'?`<div class="crm-data-item"><span>Coluna na pipeline</span><select id="crmLeadColumnSelect" data-lead="${safe(id)}" class="crm-inline-col-select">${cols.map(c=>`<option value="${safe(c.id)}" ${c.id===currentCol?.id?'selected':''}>${safe(c.name)}</option>`).join('')}</select></div>`:''}
+       ${effOutcome==='lost'?`<div class="crm-data-item"><span>Motivo do não fechamento</span><strong>${safe(l.crm_loss_reason||'Não informado')}</strong></div>`:''}
        <div class="crm-data-item"><span>Data de cadastro</span><strong>${dateTime(l.created_at)}</strong></div>
       </div>
      </section>
@@ -1558,7 +1614,7 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
   form?.addEventListener('submit',async ev=>{
    ev.preventDefault();
    ev.stopImmediatePropagation();
-   if(isBusy())return;
+   if(isBusy()){toast('Aguarde, a operação anterior ainda está em andamento.',true);return;}
    const submitBtn=form.querySelector('button[type="submit"]');
    if(submitBtn)submitBtn.disabled=true;
    startBusy();
@@ -1569,17 +1625,20 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
      const activeAppt=nextInterview(id);
      if(activeAppt)await save('crm_appointments',{state:'canceled',cancellation_reason:'Oportunidade encerrada',finished_at:new Date().toISOString()},activeAppt.id);
     }
-    await save('leads',{
+    const saved=await save('leads',{
      crm_outcome:outcome,
+     crm_column_id:null,
      crm_loss_reason:!isWon?fd.reason:null,
      crm_archived_at:new Date().toISOString()
     },id);
+    syncLocalLead(saved||{id,crm_outcome:outcome,crm_column_id:null,crm_loss_reason:!isWon?fd.reason:null,crm_archived_at:new Date().toISOString()});
     await log(id,'archive',isWon?'Negócio fechado':'Oportunidade encerrada',`${fd.reason?'Motivo: '+fd.reason+'\n':''}${fd.details||''}`.trim());
     closeDialog();
     state.tab=outcome;
-    await refresh();
+    refreshView();
     detail(id);
     toast(isWon?'Negócio fechado com sucesso!':'Oportunidade arquivada.');
+    await refresh();
    }catch(err){
     errors(err);
    }finally{
@@ -1728,22 +1787,58 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
   }
  }
  async function reloadReopen(id){await refresh();detail(id);}
- async function updateLead(id,data,title='',detailText=''){await save('leads',data,id);if(title)await log(id,'stage',title,detailText);await refresh();detail(id);}
+ async function updateLead(id,data,title='',detailText=''){
+  const saved=await save('leads',data,id);
+  syncLocalLead(saved||{id,...data});
+  if(data?.crm_outcome==='open')state.tab='open';
+  refreshView();
+  if(title)await log(id,'stage',title,detailText);
+  detail(id);
+  await refresh();
+ }
 
  async function moveLeadToColumn(leadId,newColId,openDetailAfter=false){
+  if(isBusy()){
+   toast('Aguarde, a operação anterior ainda está em andamento.',true);
+   if(openDetailAfter){
+    const selEl=document.getElementById('crmLeadColumnSelect');
+    const cur=lookup('leads',leadId);
+    if(selEl&&cur)selEl.value=resolveColumnForLead(cur)?.id||'';
+   }
+   return;
+  }
   const l=lookup('leads',leadId);
   const cols=pipelineColumns();
   const targetCol=cols.find(c=>c.id===newColId);
   if(!l||!targetCol)return;
   const oldCol=resolveColumnForLead(l);
   if(oldCol?.id===targetCol.id)return;
-  l.crm_column_id=targetCol.id;
-  if(!openDetailAfter)refreshView();
-  await save('leads',{crm_column_id:targetCol.id},leadId);
-  await log(leadId,'stage','Coluna da pipeline alterada',`${oldCol?.name||'Anterior'} → ${targetCol.name}`);
-  await refresh();
-  if(openDetailAfter)detail(leadId);
-  else toast(`Lead movido para "${targetCol.name}".`);
+  const prevColId=l.crm_column_id||null;
+  const selEl=document.getElementById('crmLeadColumnSelect');
+  if(selEl)selEl.disabled=true;
+  startBusy();
+  try{
+   l.crm_column_id=targetCol.id;
+   refreshView();
+   const saved=await save('leads',{crm_column_id:targetCol.id},leadId);
+   syncLocalLead(saved||{...l,crm_column_id:targetCol.id});
+   refreshView();
+   await log(leadId,'stage','Coluna da pipeline alterada',`${oldCol?.name||'Anterior'} → ${targetCol.name}`);
+   if(openDetailAfter)detail(leadId);
+   toast(`Lead movido para "${targetCol.name}".`);
+   await refresh();
+   if(openDetailAfter&&state.lead===leadId&&document.getElementById('modal')?.open)detail(leadId);
+  }catch(err){
+   l.crm_column_id=prevColId;
+   syncLocalLead({...l,crm_column_id:prevColId});
+   refreshView();
+   if(openDetailAfter)detail(leadId);
+   throw err;
+  }finally{
+   const curSel=document.getElementById('crmLeadColumnSelect');
+   if(curSel)curSel.disabled=false;
+   finishBusy();
+  }
  }
 
  function importHelp(){showModal(`<div class="eyebrow">Migração de histórico</div><h2>Importar leads por CSV</h2><p class="modal-intro">Importe o arquivo preparado a partir da planilha da escola. Contatos, origens, status e observações são preservados; não serão criados contratos ou matrículas.</p><div class="crm-help-note">O sistema detecta duplicações pelo identificador de origem e por nome + telefone. Teste primeiro com poucos registros.</div><form id="crmImportForm"><label class="field"><span>Selecionar CSV UTF-8</span><input type="file" name="csv_file" accept=".csv,text/csv" required></label>${formFooter('Analisar arquivo')}</form>`);}
@@ -1754,21 +1849,106 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
   return rows.map((v,i)=>({linha:i+2,...Object.fromEntries(heads.map((k,j)=>[k,String(v[j]||'').trim()]))})).filter(r=>r.nome);
  }
  function outcomeFromOriginal(s){const x=norm(s);return x==='fechado'?'won':x==='nao e nosso perfil'?'lost':'open';}
- function normalizedRow(r){const outcome=outcomeFromOriginal(r.status_original);const initCol=columnForTrigger('lead_created')||pipelineColumns()[0];return {name:r.nome.trim(),phone:r.whatsapp||null,guardian_name:r.responsavel||null,crm_source:r.origem||null,crm_service:r.servico||'Aulas de inglês',crm_region:r.estado||null,crm_first_contact_on:r.primeiro_contato||null,crm_last_contact_on:r.ultimo_contato||null,crm_column_id:initCol?.id||null,crm_outcome:outcome,crm_archived_at:outcome==='open'?null:new Date().toISOString(),crm_loss_reason:outcome==='lost'?'Não é nosso perfil':null,crm_origin_ref:r.referencia||null,status:'novo'};}
- function importReview(rows){state.importRows=rows;const current=allLeadStates();const data=rows.map(r=>{const x=normalizedRow(r);const duplicate=current.some(l=>x.crm_origin_ref&&l.crm_origin_ref===x.crm_origin_ref || norm(l.name)===norm(x.name)&&!!clean(l.phone)&&!!clean(x.phone)&&clean(l.phone)===clean(x.phone));return {row:r,x,duplicate};});state.importRows=data;
-  showModal(`<div class="eyebrow">Prévia de importação</div><h2>Confira antes de importar</h2><p class="modal-intro">${data.length} contatos no arquivo · ${data.filter(x=>x.duplicate).length} possíveis duplicatas. Duplicatas serão ignoradas.</p><div class="crm-import-preview">${data.slice(0,40).map(x=>`<div><b>${safe(x.x.name)}</b> ${pill(x.duplicate?'Duplicado':x.x.crm_outcome==='won'?'Fechado':x.x.crm_outcome==='lost'?'Não convertido':'Em andamento',x.duplicate?'warm':'soft')}<small>${safe(x.x.crm_source||'—')} · ${safe(x.row.status_original||'')}</small></div>`).join('')}${data.length>40?'<p class="crm-muted">Mostrando os primeiros 40.</p>':''}</div><div class="form-footer">${btn('crmCancel','Cancelar','','subtle')}${btn('crmConfirmImport','Confirmar importação','','primary')}</div>`);
+ function normalizedRow(r){
+  const outcome=outcomeFromOriginal(r.status_original);
+  const initCol=columnForTrigger('lead_created')||pipelineColumns()[0];
+  const firstParsed=parseImportDate(r.primeiro_contato);
+  const lastParsed=parseImportDate(r.ultimo_contato);
+  const retParsed=parseImportDate(r.retorno_data);
+  return {
+   linha:String(r.linha||''),
+   name:r.nome.trim(),
+   phone:r.whatsapp||null,
+   guardian_name:r.responsavel||null,
+   crm_source:r.origem||null,
+   crm_service:r.servico||'Aulas de inglês',
+   crm_region:r.estado||null,
+   crm_first_contact_on:firstParsed.valid?firstParsed.iso:firstParsed.raw,
+   crm_last_contact_on:lastParsed.valid?lastParsed.iso:lastParsed.raw,
+   crm_column_id:outcome==='open'?(initCol?.id||null):null,
+   crm_outcome:outcome,
+   crm_archived_at:outcome==='open'?null:new Date().toISOString(),
+   crm_loss_reason:outcome==='lost'?'Não é nosso perfil':null,
+   crm_origin_ref:r.referencia||null,
+   status:'novo',
+   status_original:r.status_original||null,
+   observacoes:r.observacoes||null,
+   motivo_nao_fechamento:r.motivo_nao_fechamento||null,
+   retorno_data:retParsed.valid?retParsed.iso:retParsed.raw,
+   retorno_feito:r.retorno_feito||null
+  };
  }
- async function importRows(){const data=state.importRows;if(!data?.length)throw new Error('Selecione um CSV primeiro');let ok=0,duplicates=0,failed=[];
-  for(const {row,x,duplicate} of data){if(duplicate){duplicates++;continue;}try{const created=await save('leads',x);ok++;await log(created.id,'import','Importado da planilha',`Status original: ${row.status_original||'—'}\nOrigem: ${row.origem||'—'}`);
-    if(row.observacoes)await log(created.id,'note','Observações da planilha',row.observacoes);
-    if(row.motivo_nao_fechamento&&row.motivo_nao_fechamento!=='-')await log(created.id,'note','Comentário histórico (coluna motivo)',row.motivo_nao_fechamento);
-   }catch(error){failed.push(`${row.linha}: ${error.message}`);}}
-  closeModal();await refresh();toast(`${ok} leads importados, ${duplicates} duplicados ignorados${failed.length?', '+failed.length+' falhas':''}.`,!!failed.length);
-  if(failed.length)showModal(`<h2>Importação com pendências</h2><p>${ok} importados. Corrija estas linhas antes de tentar novamente:</p><pre class="crm-import-errors">${safe(failed.slice(0,30).join('\n'))}</pre>`);
+ function importReview(rows){state.importRows=rows;const current=allLeadStates();const data=rows.map(r=>{const x=normalizedRow(r);const duplicate=current.some(l=>x.crm_origin_ref&&l.crm_origin_ref===x.crm_origin_ref || norm(l.name)===norm(x.name)&&!!clean(l.phone)&&!!clean(x.phone)&&clean(l.phone)===clean(x.phone));return {row:r,x,duplicate};});state.importRows=data;
+  showModal(`<div class="eyebrow">Prévia de importação</div><h2>Confira antes de importar</h2><p class="modal-intro">${data.length} contatos no arquivo · ${data.filter(x=>x.duplicate).length} possíveis duplicatas. Duplicatas serão ignoradas.</p><div class="crm-import-preview">${data.slice(0,40).map(x=>`<div><b>${safe(x.x.name)}</b> ${pill(x.duplicate?'Duplicado':x.x.crm_outcome==='won'?'Fechado':x.x.crm_outcome==='lost'?'Não convertido':'Em andamento',x.duplicate?'warm':'soft')}<small>${safe(x.x.crm_source||'—')} · ${safe(x.row.status_original||'')}</small></div>`).join('')}${data.length>40?'<p class="crm-muted">Mostrando os primeiros 40.</p>':''}</div><div id="crmImportProgressHost"></div><div class="form-footer">${btn('crmCancel','Cancelar','','subtle','id="crmImportCancelBtn"')}${btn('crmConfirmImport','Confirmar importação','','primary','id="crmImportConfirmBtn"')}</div>`);
+ }
+ async function importRows(){
+  const data=state.importRows;
+  if(!data?.length)throw new Error('Selecione um CSV primeiro');
+  const total=data.length;
+  const CHUNK_SIZE=50;
+  const confirmBtn=document.getElementById('crmImportConfirmBtn');
+  const cancelBtn=document.getElementById('crmImportCancelBtn');
+  const host=document.getElementById('crmImportProgressHost');
+  if(confirmBtn)confirmBtn.disabled=true;
+  if(cancelBtn)cancelBtn.disabled=true;
+
+  const renderProgress=(done)=>{
+   if(!host)return;
+   const pct=total?Math.min(100,Math.round((done/total)*100)):100;
+   host.innerHTML=`<div class="crm-import-progress" role="status" aria-live="polite">
+    <div class="crm-import-progress-head">
+     <span id="crmImportProgressLabel">Importando ${done} de ${total}…</span>
+     <span>${pct}%</span>
+    </div>
+    <div class="crm-import-progress-track"><div class="crm-import-progress-bar" style="width:${pct}%"></div></div>
+    <p class="crm-import-progress-warn">Não feche nem recarregue a página até terminar.</p>
+   </div>`;
+   if(done===0)host.scrollIntoView({block:'nearest'});
+  };
+
+  const beforeUnloadHandler=e=>{e.preventDefault();e.returnValue='';return '';};
+  window.addEventListener('beforeunload',beforeUnloadHandler);
+  let imported=0,duplicates=0,failed=[],warnings=[];
+  let processed=0;
+  renderProgress(0);
+  try{
+   for(let i=0;i<data.length;i+=CHUNK_SIZE){
+    const slice=data.slice(i,i+CHUNK_SIZE);
+    const payload=slice.map(item=>item.x);
+    const {data:res,error}=await sb.rpc('crm_import_leads',{p_school:ui.schoolId,p_rows:payload});
+    if(error)throw error;
+    imported+=Number(res?.imported||0);
+    duplicates+=Number(res?.duplicates||0);
+    if(Array.isArray(res?.failed)){
+     for(const fItem of res.failed)failed.push(`Linha ${fItem.linha||'?'}: ${fItem.erro||'Falha ao importar'}`);
+    }
+    if(Array.isArray(res?.warnings)){
+     for(const wItem of res.warnings)warnings.push(`Linha ${wItem.linha||'?'}: ${wItem.erro||'Aviso'}`);
+    }
+    processed=Math.min(total,i+slice.length);
+    renderProgress(processed);
+   }
+  }finally{
+   window.removeEventListener('beforeunload',beforeUnloadHandler);
+   if(confirmBtn)confirmBtn.disabled=false;
+   if(cancelBtn)cancelBtn.disabled=false;
+  }
+
+  closeModal();
+  await refresh();
+  refreshView();
+  const warnSummary=warnings.length?`, ${warnings.length} aviso(s)`:'';
+  const failSummary=failed.length?`, ${failed.length} falha(s)`:'';
+  toast(`${imported} lead(s) importado(s), ${duplicates} duplicado(s) ignorado(s)${warnSummary}${failSummary}.`,Boolean(failed.length||warnings.length));
+  if(failed.length||warnings.length){
+   showModal(`<div class="eyebrow">Resumo da importação</div><h2>Importação concluída${failed.length?' com pendências':' com avisos'}</h2><p class="modal-intro">${imported} lead(s) importado(s) · ${duplicates} duplicado(s) ignorado(s)${warnings.length?` · ${warnings.length} aviso(s)`:''}${failed.length?` · ${failed.length} falha(s)`:''}.</p>${warnings.length?`<h4>Avisos</h4><pre class="crm-import-errors">${safe(warnings.slice(0,30).join('\n'))}</pre>`:''}${failed.length?`<h4>Linhas não importadas</h4><pre class="crm-import-errors">${safe(failed.slice(0,30).join('\n'))}</pre>`:''}<div class="form-footer">${btn('crmCancel','Fechar','','primary')}</div>`);
+  }
  }
 
  async function handleClick(e){
-  const x=e.target.closest('[data-action^="crm"]');if(!x)return;e.stopImmediatePropagation();if(isBusy())return;const act=x.dataset.action,id=x.dataset.id;
+  const x=e.target.closest('[data-action^="crm"]');if(!x)return;e.stopImmediatePropagation();
+  if(isBusy()){toast('Aguarde, a operação anterior ainda está em andamento.',true);return;}
+  const act=x.dataset.action,id=x.dataset.id;
   startBusy();try{return await (async()=>{switch(act){
    case 'crmTab':state.tab=x.dataset.tab;return refreshView();
    case 'crmMode':state.mode=x.dataset.mode;return refreshView();
@@ -1892,9 +2072,11 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
     if(!l||!tagId)return;
     const cur=Array.isArray(l.crm_tag_ids)?[...l.crm_tag_ids]:[];
     const next=cur.includes(tagId)?cur.filter(z=>z!==tagId):[...cur,tagId];
-    await save('leads',{crm_tag_ids:next},l.id);
-    await refresh();
+    const saved=await save('leads',{crm_tag_ids:next},l.id);
+    syncLocalLead(saved||{...l,crm_tag_ids:next});
+    refreshView();
     detail(l.id);
+    await refresh();
     return;
    }
    case 'crmNoShow':{
@@ -1917,7 +2099,30 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
    }
    case 'crmWon':return openArchivePopup(id,'won');
    case 'crmLost':return openArchivePopup(id,'lost');
-   case 'crmReopen':if(!await window.campanellaConfirm('Reabrir este lead e retorná-lo à pipeline principal?'))return;return updateLead(id,{crm_outcome:'open',crm_archived_at:null,crm_loss_reason:null,status:'novo'},'Oportunidade reaberta');
+   case 'crmReopen':{
+    if(!await window.campanellaConfirm('Reabrir este lead e retorná-lo à pipeline principal?'))return;
+    const initCol=columnForTrigger('lead_created')||pipelineColumns()[0];
+    return updateLead(id,{crm_outcome:'open',crm_column_id:initCol?.id||null,crm_archived_at:null,crm_loss_reason:null,status:'novo'},'Oportunidade reaberta');
+   }
+   case 'crmDeleteLead':{
+    if(!isAdmin())throw new Error('Somente administradores da escola podem excluir leads.');
+    const l=lookup('leads',id);
+    if(!l)throw new Error('Lead não encontrado.');
+    if(isLeadConvertedOrLinked(l))throw new Error('Este lead já virou aluno/matrícula e não pode ser excluído. Para tirá-lo do quadro, use Não convertido ou Fechado.');
+    const linkedInterviews=(db.interviews||[]).filter(i=>i.lead_id===id).length;
+    const linkedInvites=(db.interview_invites||[]).filter(i=>i.lead_id===id).length;
+    const extraInfo=(linkedInterviews||linkedInvites)?` Também serão removidos ${linkedInterviews} orçamento(s)/entrevista(s) e ${linkedInvites} convite(s) vinculados, além do histórico do CRM.`:' O histórico, agendamentos e retornos vinculados a este lead também serão apagados.';
+    if(!await window.campanellaConfirm(`Excluir DEFINITIVAMENTE o lead "${l.name}"?${extraInfo} Esta ação não pode ser desfeita.`,'Excluir lead','Excluir'))return;
+    const {error}=await sb.rpc('crm_delete_lead',{p_school:ui.schoolId,p_lead:id});
+    if(error)throw error;
+    closeModal();
+    state.lead=null;
+    removeLocalLead(id);
+    refreshView();
+    toast('Lead excluído com sucesso.');
+    await refresh();
+    return;
+   }
    case 'crmStartFiche':return openBudgetInvitePopup(id);
    case 'crmToggleBudgetLink':{
     state.showBudgetLinkForLeadId=(state.showBudgetLinkForLeadId===id?null:id);
@@ -1944,7 +2149,7 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
  function refreshView(){if(ui.page!=='leads')return;const page=document.getElementById('pageContent');if(page)page.innerHTML=view();}
 
  async function handleSubmit(event){
-  const f=event.target;if(!f.id?.startsWith('crm'))return;event.preventDefault();event.stopImmediatePropagation();if(isBusy())return;const b=f.querySelector('button[type="submit"]');if(b)b.disabled=true;
+  const f=event.target;if(!f.id?.startsWith('crm'))return;event.preventDefault();event.stopImmediatePropagation();if(isBusy()){toast('Aguarde, a operação anterior ainda está em andamento.',true);return;}const b=f.querySelector('button[type="submit"]');if(b)b.disabled=true;
   startBusy();try{
    if(f.id==='crmPipelineColForm'){
     const d=formData(f),id=f.dataset.id;
@@ -1988,13 +2193,15 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
       ...(initCol?{crm_column_id:initCol}:{})
     };
     const old=id?lookup('leads',id):null,record=await save('leads',{...fields,...(!id?{status:'novo',crm_outcome:'open'}:{})},id||undefined);
+    syncLocalLead(record);
+    refreshView();
     await log(record.id,'stage',id?'Dados do lead atualizados':'Lead cadastrado',!id?'Início do acompanhamento comercial':'');
     if(old&&initCol&&old.crm_column_id!==initCol){
      const oldColName=pipelineColumns().find(c=>c.id===old.crm_column_id)?.name||'Anterior';
      const newColName=pipelineColumns().find(c=>c.id===initCol)?.name||'Nova coluna';
      await log(record.id,'stage','Coluna da pipeline alterada',`${oldColName} → ${newColName}`);
     }
-    closeModal();await refresh();detail(record.id);toast('Lead salvo no CRM.');return;
+    closeModal();detail(record.id);toast('Lead salvo no CRM.');await refresh();return;
    }
    if(f.id==='crmLeadFicheForm'){
     const d=formData(f),id=f.dataset.lead,ficheId=f.dataset.ficheId||undefined;
@@ -2197,9 +2404,10 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
      const activeAppt=nextInterview(id);
      if(activeAppt)await save('crm_appointments',{state:'canceled',cancellation_reason:'Oportunidade encerrada',finished_at:new Date().toISOString()},activeAppt.id);
     }
-    await save('leads',{crm_outcome:outcome,crm_loss_reason:outcome==='lost'?d.reason:null,crm_archived_at:new Date().toISOString()},id);
+    const saved=await save('leads',{crm_outcome:outcome,crm_column_id:null,crm_loss_reason:outcome==='lost'?d.reason:null,crm_archived_at:new Date().toISOString()},id);
+    syncLocalLead(saved||{id,crm_outcome:outcome,crm_column_id:null,crm_loss_reason:outcome==='lost'?d.reason:null,crm_archived_at:new Date().toISOString()});
     await log(id,'archive',outcome==='won'?'Negócio fechado':'Oportunidade encerrada',`${d.reason||''}\n${d.details||''}`.trim());
-    state.tab=outcome;closeModal();await reloadReopen(id);toast(outcome==='won'?'Negócio fechado registrado!':'Oportunidade arquivada.');return;
+    state.tab=outcome;closeModal();refreshView();detail(id);toast(outcome==='won'?'Negócio fechado registrado!':'Oportunidade arquivada.');await refresh();return;
    }
    if(f.id==='crmImportForm'){
     const file=f.elements.csv_file.files[0];if(!file||file.size>800000)throw new Error('Selecione CSV com no máximo 800 KB');

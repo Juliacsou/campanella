@@ -1,7 +1,7 @@
-import { createClassReport } from './class-report.js?v=8.9.8';
+import { createClassReport } from './class-report.js?v=8.9.9';
 
 // Campanella v9 — Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.9.8 — Calendário único + correção da Semana (D83)
+// Versão 8.9.9 — Calendário único + correções de bugs abertos (D91, D70, D71, D72)
 
 export function createCalendarV9({
   sb,

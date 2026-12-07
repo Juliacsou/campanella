@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.8';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.8';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.8';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.8';
-import {createCalendar} from './calendar-v6.js?v=8.9.8';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.8';
-import {parseCSV,isoDate} from './csv.js?v=8.9.8';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.8';
-import {startStudentPortal} from './student-portal.js?v=8.9.8';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.8';
+import {TEMPLATES} from './templates.js?v=8.9.9';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.9';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.9';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.9';
+import {createCalendar} from './calendar-v6.js?v=8.9.9';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.9';
+import {parseCSV,isoDate} from './csv.js?v=8.9.9';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.9';
+import {startStudentPortal} from './student-portal.js?v=8.9.9';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.9';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -483,7 +483,7 @@ function interviewerOptions(selectedId=''){
  }
  return html;
 }
-const crm=createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,errors,lookup,ficheCreatedPopup,createInterviewInviteLink,startBusy,finishBusy,isBusy:()=>appBusy,saveInterview,getCalendar:()=>calendar,resolveSchoolAdminsList});
+const crm=createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,errors,lookup,ficheCreatedPopup,createInterviewInviteLink,startBusy,finishBusy,isBusy:()=>appBusy,saveInterview,getCalendar:()=>calendar,resolveSchoolAdminsList,canAdmin});
 const calendar=createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg:(name,size)=>ico(name,size),openLead:(id)=>{closeModal();ui.page='leads';render();crm.openLead(id);}});
 initWeeklyPicker();
 // SVGs internos: nao dependem de fontes de icones ou CDNs adicionais.
@@ -793,7 +793,7 @@ function login(){
      `</div>`+
     `</div>`+
    `</div>`+
-   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v7.1</span></div>`+
+   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.9</span></div>`+
   `</aside>`+
   `<main class="login-area">`+
    `<div class="login-header-controls">${themeSelectorMarkup()}</div>`+
@@ -853,7 +853,7 @@ function authIllustration(){
    `<h1 class="login-hero-title">Seu acesso, <span class="login-hero-accent">com total segurança.</span></h1>`+
    `<p class="login-hero-desc">Ambiente protegido para recuperação de conta e administração das suas escolas.</p>`+
   `</div>`+
-  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v7.0</span></div>`+
+  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.9</span></div>`+
  `</aside>`;
 }
 function authWrap(content){
@@ -1293,7 +1293,7 @@ function formatPackageDuration(p){
  const labels={mensal:'Mensal (1 mês)',trimestral:'Trimestral (3 meses)',semestral:'Semestral (6 meses)',anual:'Anual (12 meses)',personalizado:p?.duration_months?`${p.duration_months} mês(es)`:'Personalizado'};
  if(p?.duration_type&&labels[p.duration_type])return labels[p.duration_type];
  if(p?.duration_months)return `${p.duration_months} mês(es)`;
- return '—';
+ return 'Não informada — edite o pacote';
 }
 function packagesView(){return `${heading('Serviços e contratos','Pacotes de aulas','Pacotes reutilizáveis ou matrículas personalizadas sem pacote.','<button class="btn" data-action="editPackage">＋ Novo pacote</button>')}${card('Pacotes cadastrados',table(['Pacote','Duração','Aulas','Frequência','Modelo vinculado','Valor','Ações'],db.packages.map(p=>row([`<b>${safe(p.name)}</b>`,safe(formatPackageDuration(p)),`${p.lessons_count} aulas`,`${p.weekly_frequency}x/semana`,safe(lookup('contract_types',p.contract_type_id)?.name||'Escolher ao matricular'),money(p.default_total),`<div class="actions actions-right"><button class="table-action-btn edit" data-action="editPackage" data-id="${p.id}">${ico('edit',13)} <span>Editar</span></button><button class="table-action-btn danger" data-action="removePackage" data-id="${p.id}">${ico('trash',13)} <span>Excluir</span></button></div>`])),'Nenhum pacote cadastrado.'),`<span class="muted small">${db.packages.length} pacote(s)</span>`)}<div class="notice">Para um plano especial, selecione <b>Personalizado · sem pacote</b> ao preencher a ficha inicial. Você poderá definir quantidades, valores e horários manualmente.</div>`;}
 function packageForm(id){const p=lookup('packages',id)||{};const durType=p.duration_type||(p.duration_months===6?'semestral':p.duration_months===12?'anual':p.duration_months===3?'trimestral':p.duration_months===1?'mensal':'');showModal(`<h2>${id?'Editar pacote':'Novo pacote'}</h2><form id="packageForm" data-id="${id||''}"><div class="form-grid"><div class="wide">${input('Nome do pacote','name',p.name||'')}</div><label class="field"><span>Modalidade</span><select name="kind" id="packageKindSelect"><option value="individual" ${p.kind==='individual'?'selected':''}>Individual</option><option value="dupla" ${p.kind==='dupla'?'selected':''}>Dupla</option></select></label><label class="field"><span>Duração do pacote (opcional)</span><select name="duration_type" id="packageDurationType"><option value="" ${!durType?'selected':''}>Não especificada (pelas aulas)</option><option value="semestral" ${durType==='semestral'?'selected':''}>Semestral (6 meses)</option><option value="anual" ${durType==='anual'?'selected':''}>Anual (12 meses)</option><option value="trimestral" ${durType==='trimestral'?'selected':''}>Trimestral (3 meses)</option><option value="mensal" ${durType==='mensal'?'selected':''}>Mensal (1 mês)</option><option value="personalizado" ${durType==='personalizado'?'selected':''}>Personalizado (em meses)</option></select></label>${input('Duração em meses (opcional)','duration_months',p.duration_months||'','number',false)}${input('Quantidade de aulas','lessons_count',p.lessons_count||24,'number')}${input('Aulas por semana','weekly_frequency',p.weekly_frequency||1,'number')}${input('Valor padrão (R$)','default_total',p.default_total??1200,'number')}<label class="field wide"><span>Modelo de contrato associado (opcional)</span><select name="contract_type_id"><option value="">Nenhum · escolha na matrícula</option>${options(db.contract_types.filter(t=>t.active),p.contract_type_id)}</select></label><label class="field"><span>Situação</span><select name="active"><option value="true" ${p.active!==false?'selected':''}>Ativo</option><option value="false" ${p.active===false?'selected':''}>Inativo</option></select></label></div><div class="form-footer"><button type="button" class="btn ghost" data-action="close">Cancelar</button><button class="btn">Salvar pacote</button></div></form>`);
@@ -1380,9 +1380,11 @@ function onPackageSelection(form,p){
   if(form.elements.total_amount&&(!form.elements.total_amount.value||!Number(form.elements.total_amount.value))){
    form.elements.total_amount.value=Number(p.default_total).toFixed(2);
   }
-  if(form.elements.installments&&!form.elements.installments.value){
-   const pkgMonths=p.duration_months||{mensal:1,trimestral:3,semestral:6,anual:12}[p.duration_type]||6;
-   form.elements.installments.value=String(pkgMonths);
+  if(form.elements.installments&&form.elements.installments.dataset.userEdited!=='1'){
+   const pkgMonths=Number(p.duration_months)||{mensal:1,trimestral:3,semestral:6,anual:12}[p.duration_type]||null;
+   if(pkgMonths&&pkgMonths>0){
+    form.elements.installments.value=String(pkgMonths);
+   }
   }
   updateInstallment(form);
  }
@@ -1919,14 +1921,24 @@ async function studentDetail(id,opts={}){
  ui.studentReturnPage=origin;ui.studentId=id;ui.page='student-profile';ui.search='';
  if(opts?.tab)calendar.setProfileTab?.(opts.tab);
  else if(changedStudent)calendar.setProfileTab?.('sobre');
- await calendar.openStudent(id,false);
+ if(changedStudent||calendar.getStudentProfileError?.())render();
+ try{
+  await calendar.openStudent(id,false);
+ }catch(err){
+  if(ui.page==='student-profile'&&ui.studentId===id)render();
+  return;
+ }
  if(ui.page==='student-profile'&&ui.studentId===id)render();
 }
 function studentProfilePage(){
  const s=lookup('students',ui.studentId);if(!s)return '<section class="panel"><p>Aluno não encontrado.</p></section>';
+ const profileErr=calendar.getStudentProfileError?.();
+ if(profileErr){
+  return `<section class="panel cal-section" style="padding:28px;text-align:center;"><p style="color:#b91c1c;font-weight:600;margin-bottom:8px">Não foi possível carregar o perfil de <strong>${safe(s.full_name)}</strong>.</p><p class="muted" style="margin-bottom:16px">${safe(profileErr)}</p><button type="button" class="btn" data-action="retryStudentProfile">Tentar de novo</button></section>`;
+ }
  // D72: evita flash do perfil do aluno anterior enquanto o perfil atual carrega
  const loadedId=calendar.getStudentProfileId?.();
- if(loadedId&&loadedId!==s.id){
+ if(!loadedId||loadedId!==s.id){
   return `<section class="panel cal-section" style="padding:28px;text-align:center;"><p class="muted">Carregando perfil de <strong>${safe(s.full_name)}</strong>…</p></section>`;
  }
  const all=db.contracts.filter(c=>c.student_id===s.id||c.student2_id===s.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
@@ -2620,6 +2632,9 @@ function updateDuoEnrollmentView(form){
    }
   }
  }
+ if(form.querySelector('.cal-enrollment')){
+  calendar.autoPreview(form);
+ }
 }
 
 function setupManualDuoHandlers(f, s1){
@@ -2951,17 +2966,25 @@ function renderOngoingReviewStep(f,baseTerms,plannedTerms,preview){
   </div>`;
  }
 
+ const scheduleList=Array.isArray(plannedTerms?.lesson_schedule)&&plannedTerms.lesson_schedule.length?plannedTerms.lesson_schedule:(Array.isArray(baseTerms.lesson_schedule)?baseTerms.lesson_schedule:[]);
+ const scheduleText=scheduleList.length?scheduleList.map(x=>`${days[Number(x.day)]||''} ${String(x.time||'').slice(0,5)} (${Number(x.duration_minutes)||60} min)`).join(' · '):'—';
+ const hasCustomFirst=Boolean(baseTerms.has_custom_first_installment&&baseTerms.first_installment_amount!=null&&baseTerms.first_installment_amount!=='');
+ const hasRemInst=baseTerms.remaining_installments!=null&&baseTerms.remaining_installments!=='';
+ const hasNextDue=Boolean(baseTerms.next_due_date);
+
  reviewBox.innerHTML=`
   <div style="padding:4px 0 12px 0">
    <div style="display:inline-block;padding:2px 8px;border-radius:4px;background:#e0e7ff;color:#3730a3;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px">Etapa 2 de 2 · Revisão antes de ativar</div>
    <h3 style="margin:0 0 4px 0;font-size:17px">Conferência dos dados de implantação</h3>
-   <p class="muted" style="margin:0 0 14px 0;font-size:13px">Revise o encaixe do saldo e a vigência antes de gerar os agendamentos no sistema.</p>
+   <p class="muted" style="margin:0 0 14px 0;font-size:13px">Revise o encaixe do saldo, horários, vigência e valores antes de gerar os agendamentos no sistema.</p>
   </div>
 
   <div class="card" style="padding:14px;background:var(--bg-card,#f8fafc);border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">
    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
     <div><span class="muted" style="display:block;font-size:12px">Aluno / Turma</span><strong>${safe(studentNames)}</strong></div>
     <div><span class="muted" style="display:block;font-size:12px">Professor</span><strong>${safe(teacher?.name||baseTerms.teacher_name||'—')}</strong></div>
+    <div><span class="muted" style="display:block;font-size:12px">Pacote</span><strong>${safe(baseTerms.package_name||'Personalizado')}</strong></div>
+    <div><span class="muted" style="display:block;font-size:12px">Horários</span><strong>${safe(scheduleText)}</strong></div>
     <div><span class="muted" style="display:block;font-size:12px">Vigência original do contrato</span><strong>${dateBR(baseTerms.start_date)} até ${dateBR(baseTerms.end_date)}</strong></div>
     <div><span class="muted" style="display:block;font-size:12px">Agendar a partir de (corte)</span><strong>${dateBR(baseTerms.schedule_from_date)}</strong></div>
     <div><span class="muted" style="display:block;font-size:12px">Aulas contratadas</span><strong>${baseTerms.lessons_count} aulas</strong></div>
@@ -2971,6 +2994,18 @@ function renderOngoingReviewStep(f,baseTerms,plannedTerms,preview){
     <div><span class="muted" style="display:block;font-size:12px">Aulas excedentes</span><strong style="color:${overflowCount>0?'#b45309':'#334155'}">${overflowCount} aula(s)</strong></div>
     <div><span class="muted" style="display:block;font-size:12px">Primeira aula no sistema</span><strong>${dateBR(firstLessonDate)}</strong></div>
     <div><span class="muted" style="display:block;font-size:12px">Última aula regular</span><strong>${dateBR(lastLessonDate)}</strong></div>
+   </div>
+  </div>
+
+  <div class="card" style="margin-top:12px;padding:14px;background:var(--bg-card,#f8fafc);border:1px solid var(--border,#cbd5e1);border-radius:8px;font-size:13px">
+   <div style="font-weight:700;margin-bottom:8px;font-size:13px">Valores (somente registro)</div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+    <div><span class="muted" style="display:block;font-size:12px">Valor total</span><strong>${money(baseTerms.total_amount)}</strong></div>
+    <div><span class="muted" style="display:block;font-size:12px">Número de parcelas</span><strong>${safe(String(Number(baseTerms.installments)||1))}</strong></div>
+    <div><span class="muted" style="display:block;font-size:12px">${hasCustomFirst?'Demais parcelas':'Valor da parcela'}</span><strong>${money(baseTerms.installment_amount)}</strong></div>
+    ${hasCustomFirst?`<div><span class="muted" style="display:block;font-size:12px">1ª parcela</span><strong>${money(baseTerms.first_installment_amount)}</strong></div>`:''}
+    ${hasRemInst?`<div><span class="muted" style="display:block;font-size:12px">Parcelas restantes</span><strong>${safe(String(baseTerms.remaining_installments))}</strong></div>`:''}
+    ${hasNextDue?`<div><span class="muted" style="display:block;font-size:12px">Próximo vencimento</span><strong>${dateBR(baseTerms.next_due_date)}</strong></div>`:''}
    </div>
   </div>
 
@@ -4032,6 +4067,7 @@ document.addEventListener('click',async e=>{
  if(action==='contactUpgradeSupport')return contactUpgradeModal(x?.dataset?.reason||'');
  if(action==='newContract'){if(isCurrentSchoolCrmOnly())return contactUpgradeModal('contratos');return contractForm(id);}
  if(action==='studentDetail')return await studentDetail(id);
+ if(action==='retryStudentProfile')return await studentDetail(ui.studentId);
  if(action==='studentProfileBack'){ui.page=ui.studentReturnPage||'directory';ui.studentId=null;ui.search='';return render();}
  if(action==='editStudent'){if(isCurrentSchoolCrmOnly())return contactUpgradeModal('alunos');if(!id){const lim=schoolPlanLimits(),cur=currentSchoolActiveStudentsCount();if(!lim.isUnlimited&&cur>=lim.maxStudents){window.campanellaAlert(`Limite de alunos ativos atingido (${cur}/${lim.maxStudents} no plano ${lim.planName}). Para cadastrar novos alunos, faça upgrade de plano ou adquira pacotes de +10 alunos.`,'Limite atingido');return contactUpgradeModal('alunos');}}return await studentForm(id);}
  if(action==='editTeacher'){if(isCurrentSchoolCrmOnly())return contactUpgradeModal('professores');if(!id){const lim=schoolPlanLimits(),cur=currentSchoolActiveTeachersCount();if(!lim.isUnlimited&&cur>=lim.maxTeachers){window.campanellaAlert(`Limite de professores ativos atingido (${cur}/${lim.maxTeachers} no plano ${lim.planName}). Para cadastrar novos professores, faça upgrade de plano ou adquira professores adicionais.`,'Limite atingido');return contactUpgradeModal('professores');}}return teacherForm(id);}
@@ -4230,8 +4266,18 @@ document.addEventListener('input',e=>{
   if(view){$('#pageContent').innerHTML=view;$('#search').focus();$('#search').setSelectionRange(pos,pos);}
  }
  if(e.target.name?.startsWith('extra_'))e.target.dataset.manuallyEdited='1';
+ if(e.target.name==='installments')e.target.dataset.userEdited='1';
  if(['total_amount','installments','installment_amount','first_installment_amount'].includes(e.target.name)&&['interviewForm','renewForm','manualEnrollmentForm','externalInterviewForm','contractAddendumForm'].includes(e.target.form?.id))updateInstallment(e.target.form,e.target.name);
  if(['start_date','end_date','first_due_date','second_due_date','lessons_count'].includes(e.target.name)&&['renewForm','manualEnrollmentForm','contractForm'].includes(e.target.form?.id))syncContractExtraFields(e.target.form);
+ if(e.target.name==='start_date'&&/^2\d{3}-\d{2}-\d{2}$/.test(e.target.value)&&e.target.form?.querySelector('.cal-enrollment')){
+  const isOngoing=e.target.form.elements.enrollment_origin?.value==='ongoing'||e.target.form.dataset.ongoing==='1';
+  if(e.target.form.elements.cal_start_date)e.target.form.elements.cal_start_date.value=e.target.value;
+  if(!isOngoing&&e.target.form.elements.enrollment_mode?.value!=='recurrence'){
+   if(e.target.form.elements.end_date)e.target.form.elements.end_date.dataset.calManualEdited='0';
+   if(e.target.form.elements.cal_manual_end)e.target.form.elements.cal_manual_end.dataset.calManualEdited='0';
+  }
+  calendar.autoPreview(e.target.form);
+ }
  if(e.target.name==='end_date'&&['manualEnrollmentForm','interviewForm','renewForm'].includes(e.target.form?.id)&&e.target.form.elements.enrollment_mode?.value==='recurrence'){
   e.target.dataset.recurrenceManual='1';
   if(/^2\d{3}-\d{2}-\d{2}$/.test(e.target.value))calendar.autoPreview(e.target.form);
@@ -4398,8 +4444,10 @@ document.addEventListener('change',async e=>{
   renderContractExtra();
   return;
  }
+ if(e.target.name==='installments')e.target.dataset.userEdited='1';
  if(e.target.name==='start_date'&&e.target.form){
-  if(e.target.form.elements.enrollment_mode?.value==='recurrence'&&e.target.form.elements.end_date&&e.target.form.elements.end_date.dataset.recurrenceManual!=='1'&&/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){
+  const isOngoing=e.target.form.elements.enrollment_origin?.value==='ongoing'||e.target.form.dataset.ongoing==='1';
+  if(!isOngoing&&e.target.form.elements.enrollment_mode?.value==='recurrence'&&e.target.form.elements.end_date&&e.target.form.elements.end_date.dataset.recurrenceManual!=='1'&&/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){
    const instCount=Math.max(1,Number(e.target.form.elements.installments?.value)||6);
    e.target.form.elements.end_date.value=plusMonth(e.target.value,instCount);
   }
@@ -4542,22 +4590,32 @@ document.addEventListener('submit',async event=>{
  if(f.id==='contractAddendumForm'){
   const id=f.dataset.id,d=formData(f);
   if(!d.reason?.trim())throw new Error('Informe o motivo ou descrição do aditivo contratual.');
+  const origContract=lookup('contracts',id);
+  const origEnd=origContract?.terms?.end_date||null;
+  const changedEnd=Boolean(d.end_date&&origEnd&&d.end_date!==origEnd)||Boolean(d.end_date&&!origEnd);
   const changes={
    total_amount:Number(d.total_amount),
    total_extenso:amountWords(Number(d.total_amount)||0),
    installments:Number(d.installments)||1,
    installment_amount:Number(d.installment_amount),
    end_date:d.end_date,
+   change_end_date:changedEnd,
    lessons_count:Number(d.lessons_count),
    discount_amount:d.discount_amount?.trim()||null,
    discount_until:d.discount_until||null,
    reason:d.reason.trim(),
    notes:d.reason.trim()
   };
-  const {error}=await sb.rpc('apply_contract_addendum',{p_contract_id:id,p_data:changes});
+  const {data,error}=await sb.rpc('apply_contract_addendum',{p_contract_id:id,p_data:changes});
   if(error)throw error;
   closeModal();await refresh();
-  toast('Aditivo contratual registrado com sucesso.');
+  const pendingCount=Number(data?.pending_reschedule_count||0);
+  if(pendingCount>0){
+   const keptEnd=data?.end_date||origEnd||d.end_date;
+   toast(`Aditivo registrado. ${pendingCount} aula(s) ficaram em A reagendar porque passariam do término do contrato (${dateBR(keptEnd)}). O término do contrato não foi alterado.`,true);
+  }else{
+   toast('Aditivo contratual registrado com sucesso.');
+  }
   return;
  }
  if(f.id==='adjustBalanceForm'){
@@ -4655,6 +4713,7 @@ document.addEventListener('submit',async event=>{
    if(!cpfValid(cpf)||seen.has(cpf))throw new Error('CPF inválido ou já cadastrado');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(birth)||birth>today()||age<0||age>115)throw new Error('Data de nascimento inválida');
    if(!r.nome_completo||!r.email||!r.telefone||!r.endereco||onlyDigits(r.cep).length!==8)throw new Error('Faltam dados obrigatórios');
+   if(minor&&(!/^\d{4}-\d{2}-\d{2}$/.test(gBirth)||gBirth==='INVALID_DATE'||gBirth>today()))throw new Error('Data de nascimento do responsável inválida');
    if(minor&&(!r.responsavel_nome||!cpfValid(r.responsavel_cpf)||!r.responsavel_telefone||!r.responsavel_email||!r.responsavel_endereco||onlyDigits(r.responsavel_cep).length!==8||!gBirth))throw new Error('Dados do responsável incompletos');
    await save('students',{full_name:r.nome_completo,cpf,email:r.email,birth_date:birth,phone:r.telefone,address:r.endereco,cep:onlyDigits(r.cep),is_minor:minor,guardian_name:minor?r.responsavel_nome:null,guardian_birth_date:minor?gBirth:null,guardian_cpf:minor?onlyDigits(r.responsavel_cpf):null,guardian_phone:minor?r.responsavel_telefone:null,guardian_email:minor?r.responsavel_email:null,guardian_address:minor?r.responsavel_endereco:null,guardian_cep:minor?onlyDigits(r.responsavel_cep):null});seen.add(cpf);imported++;
   }catch(err){report.push(`Linha ${r.line}: ${err.message}`);}}
@@ -4844,8 +4903,9 @@ document.addEventListener('submit',async event=>{
  }
  else if(f.id==='manualEnrollmentForm'){
   if(isCurrentSchoolCrmOnly())throw new Error('O plano CRM inclui apenas a gestão de leads e pipeline. Faça upgrade para o plano Essencial ou superior para cadastrar matrículas.');
-  await calendar.ensureEnrollmentDates(f);
   const student=lookup('students',f.dataset.student),p=lookup('packages',f.elements.package_id.value);if(!student)throw new Error('Aluno não encontrado.');
+  const isOngoing=f.elements.enrollment_origin?.value==='ongoing';
+  const isFinalizing=!isOngoing||f.dataset.reviewed==='1';
   const isDuo=f.elements.class_type?.value==='dupla';
   let student2=null,signerIdx=1;
   if(isDuo){
@@ -4871,21 +4931,25 @@ document.addEventListener('submit',async event=>{
     const lim=schoolPlanLimits(),cur=currentSchoolActiveStudentsCount();
     if(!lim.isUnlimited&&cur>=lim.maxStudents)throw new Error(`Limite de alunos ativos atingido (${cur}/${lim.maxStudents} no plano ${lim.planName}). Faça upgrade de plano ou adquira pacotes de +10 alunos.`);
 
-    student2=await save('students',{
-     full_name:s2Name,
-     phone:s2Phone,
-     cpf:s2Cpf,
-     email:s2Email,
-     birth_date:s2Birth,
-     is_minor:s2Minor?true:(s2Birth?false:null),
-     guardian_name:s2GName,
-     guardian_cpf:s2GCpf,
-     guardian_birth_date:s2GBirth,
-     guardian_phone:s2GPhone,
-     guardian_email:s2GEmail,
-     guardian_cep:s2GCep,
-     guardian_address:s2GAddr
-    });
+    if(isFinalizing){
+     student2=await save('students',{
+      full_name:s2Name,
+      phone:s2Phone,
+      cpf:s2Cpf,
+      email:s2Email,
+      birth_date:s2Birth,
+      is_minor:s2Minor?true:(s2Birth?false:null),
+      guardian_name:s2GName,
+      guardian_cpf:s2GCpf,
+      guardian_birth_date:s2GBirth,
+      guardian_phone:s2GPhone,
+      guardian_email:s2GEmail,
+      guardian_cep:s2GCep,
+      guardian_address:s2GAddr
+     });
+    }else{
+     student2={full_name:s2Name};
+    }
    }else{
     const s2Id=f.elements.student2_id?.value;
     if(!s2Id)throw new Error('Selecione o 2º aluno para a matrícula em dupla.');
@@ -4895,9 +4959,14 @@ document.addEventListener('submit',async event=>{
    }
    signerIdx=Number(f.elements.signer_student_index?.value||1);
    if(![1,2].includes(signerIdx))signerIdx=1;
-   await sb.rpc('close_prior_student_contracts',{p_school:ui.schoolId,p_student_ids:[student.id,student2.id],p_reason:'Migrado para turma em dupla'});
+   if(isFinalizing&&student2?.id){
+    await sb.rpc('close_prior_student_contracts',{p_school:ui.schoolId,p_student_ids:[student.id,student2.id],p_reason:'Migrado para turma em dupla'});
+   }
   }
-  const isOngoing=f.elements.enrollment_origin?.value==='ongoing';
+  if(f.elements.start_date&&f.elements.cal_start_date&&f.elements.start_date.value){
+   f.elements.cal_start_date.value=f.elements.start_date.value;
+  }
+  await calendar.ensureEnrollmentDates(f);
   const mode=f.elements.enrollment_mode?.value||'package';
   const count=Number(f.elements.lessons_count.value),freq=Number(f.elements.weekly_frequency.value);
   if(!Number.isInteger(count)||count<1||count>500||!Number.isInteger(freq)||freq<1||freq>7)throw new Error('Confira quantidade e frequência.');
@@ -6043,7 +6112,15 @@ window.addEventListener('hashchange',async()=>{
   if(ui.page!==prevPage||ui.studentId!==prevStudent||nextProfileTab!==prevProfileTab||(ui.page==='calendar'&&location.hash.includes('aluno='))){
    ensureActiveNavGroupOpen();
    if(ui.page==='student-profile'&&ui.studentId&&ui.studentId!==prevStudent){
-    await calendar.openStudent(ui.studentId,false).catch(()=>{});
+    const targetId=ui.studentId;
+    render();
+    try{
+     await calendar.openStudent(targetId,false);
+    }catch(err){
+     console.warn('Falha ao carregar perfil do aluno via hash:',err);
+    }
+    if(ui.page==='student-profile'&&ui.studentId===targetId)render();
+    return;
    }
    render();
   }
