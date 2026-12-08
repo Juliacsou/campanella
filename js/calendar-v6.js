@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.9';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.9';
-import {createClassReport} from './class-report.js?v=8.9.9';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.9';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.10';
+import {createCalendarV9} from './calendar-v9.js?v=8.9.10';
+import {createClassReport} from './class-report.js?v=8.9.10';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.9.10';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -527,37 +527,56 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const teacherId=f.elements.teacher_id?.value||f.querySelector('.cal-enrollment')?.dataset.teacher;
   const start=f.elements.cal_start_date?.value||f.elements.start_date?.value||today();
   const endDate=f.elements.end_date?.value||f.elements.cal_manual_end?.value||null;
+  const isOngoing=f.elements.enrollment_origin?.value==='ongoing'||f.dataset.ongoing==='1';
   if(mode==='recurrence'&&!endDate){
    const msg='Informe a data de término do contrato para calcular as aulas.';
    const out=f.querySelector('[data-cal-result]');if(out)out.textContent=msg;
    if(!silent)toast(msg,true);
    return;
   }
-  const {preview}=await plan(f,{teacher_id:teacherId,start_date:start,lessons_count:count,enrollment_mode:mode,end_date:endDate});
-  if(!preview)return toast('Configure os horários fixos do professor para calcular a agenda.',true);
-  const out=f.querySelector('[data-cal-result]');
-  const isOngoing=f.elements.enrollment_origin?.value==='ongoing'||f.dataset.ongoing==='1';
-  if(mode==='recurrence'&&!isOngoing){
-   if(out)out.textContent=`✓ ${preview.total} aulas calculadas • última aula em ${dateBR(preview.end_date)}`;
-   if(f.elements.lessons_count){f.elements.lessons_count.value=preview.total;}
-   if(f.elements.weekly_frequency){
-    const checked=f.querySelectorAll('input[name="cal_slot"]:checked').length;
-    f.elements.weekly_frequency.value=checked||1;
-   }
-  }else{
-   if(isOngoing){
-    const overflow=preview.overflow_count??preview.overflow??0;
-    const overflowText=overflow>0?` • ⚠ ${overflow} aula(s) excedem o término`:'' ;
-    const cutDate=f.elements.schedule_from_date?.value||today();
-    if(out)out.textContent=`${preview.total} aulas a agendar a partir de ${dateBR(cutDate)} • última aula em ${dateBR(preview.end_date)}${overflowText}`;
-   }else{
-    if(out)out.textContent=`${preview.total} aulas • última aula em ${dateBR(preview.end_date)}`;
-    const el=f.elements.end_date||f.elements.cal_manual_end;
-    if(el&&el.dataset.calManualEdited!=='1'){el.value=preview.end_date;el.dataset.calManualEdited='0';}
-   }
+  const slotIds=[...f.querySelectorAll('.cal-enrollment input[name="cal_slot"]:checked')].map(c=>c.value).sort().join(',');
+  const reqKey=[teacherId||'',start||'',count||'',slotIds,mode,isOngoing?'1':'0',(mode==='recurrence'||isOngoing)?(endDate||''):''].join('|');
+  if(silent&&f._calPreviewInFlight&&f._calPreviewInFlightKey===reqKey){
+   return f._calPreviewInFlight;
   }
-  try{f.dispatchEvent(new CustomEvent('campanella:preview-updated',{bubbles:true}));}catch(_){}
-  if(!silent)toast(mode==='recurrence'?`Calculadas ${preview.total} aulas até ${dateBR(preview.end_date)}.`:'Datas calculadas com recessos e indisponibilidades.');
+  const seq=(f._calPreviewSeq=(f._calPreviewSeq||0)+1);
+  const reqPromise=(async()=>{
+   const {preview}=await plan(f,{teacher_id:teacherId,start_date:start,lessons_count:count,enrollment_mode:mode,end_date:endDate});
+   if(seq!==f._calPreviewSeq)return;
+   if(!preview)return toast('Configure os horários fixos do professor para calcular a agenda.',true);
+   const out=f.querySelector('[data-cal-result]');
+   const skipped=Array.isArray(preview.skipped_dates)?preview.skipped_dates:[];
+   const skippedNote=skipped.length?` · ${skipped.length} data(s) pulada(s): ${skipped.slice(0,4).map(s=>`${dateBR(s.date)}${s.reason?` (${s.reason})`:''}`).join(', ')}${skipped.length>4?'…':''}`:'';
+   if(mode==='recurrence'&&!isOngoing){
+    if(out)out.textContent=`✓ ${preview.total} aulas calculadas • última aula em ${dateBR(preview.end_date)}${skippedNote}`;
+    if(f.elements.lessons_count){f.elements.lessons_count.value=preview.total;}
+    if(f.elements.weekly_frequency){
+     const checked=f.querySelectorAll('input[name="cal_slot"]:checked').length;
+     f.elements.weekly_frequency.value=checked||1;
+    }
+   }else if(isOngoing){
+    const overflow=preview.overflow_count??preview.overflow??0;
+    const overflowText=overflow>0?` • ⚠ ${overflow} aula(s) excedem o término`:'';
+    const cutDate=f.elements.schedule_from_date?.value||today();
+    if(out)out.textContent=`${preview.total} aulas a agendar a partir de ${dateBR(cutDate)} • última aula em ${dateBR(preview.end_date)}${overflowText}${skippedNote}`;
+   }else{
+    const el=f.elements.end_date||f.elements.cal_manual_end;
+    const isManualEdited=Boolean(el&&el.dataset.calManualEdited==='1'&&el.value);
+    if(isManualEdited){
+     if(out)out.textContent=`${preview.total} aulas • Calculado: ${dateBR(preview.end_date)} · definido por você: ${dateBR(el.value)}${skippedNote}`;
+    }else{
+     if(el){el.value=preview.end_date;el.dataset.calManualEdited='0';}
+     if(out)out.textContent=`${preview.total} aulas • última aula em ${dateBR(preview.end_date)}${skippedNote}`;
+    }
+   }
+   try{f.dispatchEvent(new CustomEvent('campanella:preview-updated',{bubbles:true}));}catch(_){}
+   if(!silent)toast(mode==='recurrence'?`Calculadas ${preview.total} aulas até ${dateBR(preview.end_date)}.`:'Datas calculadas com recessos e indisponibilidades.');
+  })();
+  f._calPreviewInFlight=reqPromise;
+  f._calPreviewInFlightKey=reqKey;
+  try{return await reqPromise;}finally{
+   if(f._calPreviewInFlight===reqPromise){f._calPreviewInFlight=null;f._calPreviewInFlightKey=null;}
+  }
  }
  function teacherOptions(includeAll=false){
   const items=teacherMode()?data().teachers.filter(t=>t.id===ui.teacherId):data().teachers.filter(t=>t.active);
@@ -1172,22 +1191,35 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const slotTags=[...new Map((profile.current_slots?.length?profile.current_slots:contracts.flatMap(c=>c.slots||[])).map(s=>[s.id,s])).values()]
     .sort((a,b)=>a.weekday-b.weekday||niceTime(a.time).localeCompare(niceTime(b.time)))
     .map(s=>`<span class="cal-student-slot">${safe(shortDays[s.weekday])} · ${safe(niceTime(s.time))} (${Number(s.duration)} min)</span>`).join('');
-  const habitualSlotIds=new Set(profile.slot_ids||[]);
-  const tempFutureLessons=future.filter(l=>!l.manual_override&&((l.slot_id&&habitualSlotIds.size&&!habitualSlotIds.has(l.slot_id))||(l.history||[]).some(h=>h.event==='student_schedule_temp_changed'&&h.new_date===l.date)));
+  const isTemporaryLesson=(l)=>{
+   if(!l||l.manual_override)return false;
+   const hist=Array.isArray(l.history)?l.history:[];
+   let lastSchedEv=null;
+   for(const h of hist){
+    if(['student_schedule_temp_changed','student_schedule_changed','student_teacher_transferred','rescheduled','lesson_rescheduled'].includes(h.event))lastSchedEv=h;
+   }
+   return Boolean(lastSchedEv&&lastSchedEv.event==='student_schedule_temp_changed'&&lastSchedEv.new_date&&lastSchedEv.new_date===l.date);
+  };
+  const tempFutureLessons=future.filter(isTemporaryLesson);
   const tempBanner=(()=>{
    if(!tempFutureLessons.length)return '';
    const firstTemp=tempFutureLessons[0],lastTemp=tempFutureLessons[tempFutureLessons.length-1];
-   const afterReturn=future.find(l=>!l.manual_override&&l.date>lastTemp.date&&(!l.slot_id||habitualSlotIds.has(l.slot_id)));
+   const afterReturn=future.find(l=>!l.manual_override&&!isTemporaryLesson(l)&&l.date>lastTemp.date);
    const slotDesc=[...new Set(tempFutureLessons.map(l=>`${shortDays[parse(l.date).getDay()]} · ${niceTime(l.time)}`))].join(', ');
    const periodDesc=firstTemp.date===lastTemp.date?`em <strong>${dateBR(firstTemp.date)}</strong>`:`de <strong>${dateBR(firstTemp.date)}</strong> até <strong>${dateBR(lastTemp.date)}</strong>`;
    const returnDesc=afterReturn?` · volta ao horário habitual em <strong>${dateBR(afterReturn.date)}</strong>`:'';
    return `<div class="cal-temp-schedule-banner"><strong>Alteração programada:</strong> ${safe(slotDesc)} (${tempFutureLessons.length} aula${tempFutureLessons.length===1?'':'s'} ${periodDesc}${returnDesc})</div>`;
   })();
   const allLessonRows=rows=>rows.length?rows.map(l=>{
-   const detail=(l.history||[]).length?`<details class="cal-lesson-history"><summary>Histórico de alterações (${l.history.length})</summary>${l.history.map(h=>`<div>${h.at?new Date(h.at).toLocaleDateString('pt-BR'):''} · ${safe(h.event)}${h.old_date?` · ${dateBR(h.old_date)}${h.old_time?' '+safe(niceTime(h.old_time)):''}`:''}${h.new_date?` → ${dateBR(h.new_date)}${h.new_time?' '+safe(niceTime(h.new_time)):''}`:''}${h.note?` · ${safe(h.note)}`:''}</div>`).join('')}</details>`:'';
-   const isTemp=!l.manual_override&&((l.slot_id&&habitualSlotIds.size&&!habitualSlotIds.has(l.slot_id))||(l.history||[]).some(h=>h.event==='student_schedule_temp_changed'&&h.new_date===l.date));
+   const hist=Array.isArray(l.history)?l.history:[];
+   const detail=hist.length?`<details class="cal-lesson-history"><summary>Histórico de alterações (${hist.length})</summary>${hist.map(h=>`<div>${h.at?new Date(h.at).toLocaleDateString('pt-BR'):''} · ${safe(h.event)}${h.old_date?` · ${dateBR(h.old_date)}${h.old_time?' '+safe(niceTime(h.old_time)):''}`:''}${h.new_date?` → ${dateBR(h.new_date)}${h.new_time?' '+safe(niceTime(h.new_time)):''}`:''}${h.note?` · ${safe(h.note)}`:''}</div>`).join('')}</details>`:'';
+   const isTemp=isTemporaryLesson(l);
+   const latestHist=hist.length?hist[hist.length-1]:null;
+   const pendingReasonHtml=(l.status==='needs_reschedule'&&(latestHist?.note||l.original_date))
+    ? `<div class="cal-reschedule-reason" style="margin-top:3px;font-size:12px;color:var(--warn-text,#b45309);">${latestHist?.old_date||l.original_date?`Data original: <strong>${dateBR(latestHist?.old_date||l.original_date)}</strong> · `:''}${safe(latestHist?.note||'Aguardando reagendamento individual')}</div>`
+    : '';
    const originBadge=l.origin==='after_end'?' <span class="pill pill-warning" style="margin-left:4px">Após término</span>':(l.origin==='makeup'?` <span class="pill pill-signed" style="margin-left:4px">Reposição${l.makeup_deadline?` (até ${dateBR(l.makeup_deadline)})`:''}</span>`:(l.origin==='overflow'?' <span class="pill pill-warning" style="margin-left:4px">Excedente</span>':''));
-   return `<div class="cal-lesson-row"><span class="cal-lesson-number">#${Number(l.number)}</span><div class="cal-lesson-main"><strong>${l.date?`${safe(weekNames[parse(l.date).getDay()])}, ${dateBR(l.date)}`:'Data a definir'} ${l.time?'· '+safe(niceTime(l.time)):''}${isTemp?' <span class="cal-temp-badge">Horário temporário</span>':''}${originBadge}</strong><small>${safe(l.teacher_name||teacherName(l.teacher_id))} · ${safe(l.contract.course||'Aulas')} · ${Number(l.duration)} min · ${safe(textStatus(l.status))}</small>${detail}</div><div class="cal-lesson-actions">${l.date&&l.date<=today()&&l.status!=='cancelled'?control('calOpenClassReport',l.has_report?'Ver Class Report':'Registrar Class Report',`data-id="${safeAttr(l.id)}"`,'primary'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${safeAttr(l.id)}"`,'light'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${safeAttr(l.id)}"`,'ghost'):''}</div></div>`;
+   return `<div class="cal-lesson-row"><span class="cal-lesson-number">#${Number(l.number)}</span><div class="cal-lesson-main"><strong>${l.date?`${safe(weekNames[parse(l.date).getDay()])}, ${dateBR(l.date)}`:'Data a definir'} ${l.time?'· '+safe(niceTime(l.time)):''}${isTemp?' <span class="cal-temp-badge">Horário temporário</span>':''}${originBadge}</strong><small>${safe(l.teacher_name||teacherName(l.teacher_id))} · ${safe(l.contract.course||'Aulas')} · ${Number(l.duration)} min · ${safe(textStatus(l.status))}</small>${pendingReasonHtml}${detail}</div><div class="cal-lesson-actions">${l.date&&l.date<=today()&&l.status!=='cancelled'?control('calOpenClassReport',l.has_report?'Ver Class Report':'Registrar Class Report',`data-id="${safeAttr(l.id)}"`,'primary'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${safeAttr(l.id)}"`,'light'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${safeAttr(l.id)}"`,'ghost'):''}</div></div>`;
   }).join(''):'<p class="muted">Nenhuma aula neste grupo.</p>';
   const total=contracts.reduce((n,c)=>n+Number(c.total||c.terms?.lessons_count||c.lessons_count||0),0);
   const doneBefore=contracts.reduce((n,c)=>n+Number(c.lessons_done_before??c.terms?.ongoing?.lessons_done_before??c.terms?.lessons_done_before??0),0);
@@ -1297,10 +1329,12 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const fromVal=form.elements?.cal_from_date?.value||today();
   if(untilField?.style)untilField.style.display=hasUntil?'flex':'none';
   if(untilInput){
+   untilInput.disabled=!hasUntil;
+   untilInput.required=hasUntil;
    untilInput.min=fromVal||today();
    if(hasUntil&&(!untilInput.value||untilInput.value<fromVal))untilInput.value=fromVal;
   }
-  const untilVal=untilInput?.value||'';
+  const untilVal=hasUntil?(untilInput?.value||''):'';
   const summary=form.querySelector?.('#calScheduleModeSummary');
   if(!summary)return;
   const checked=[...(form.querySelectorAll?.('input[name="cal_student_slot"]:checked')||[])].map(el=>data().slots.find(s=>s.id===el.value)).filter(Boolean);
@@ -1331,11 +1365,11 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const teachers=data().teachers.filter(t=>t.active||t.id===teacher).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const teacherField=canAdmin()?`<label class="field wide"><span>Professor responsável</span><select name="cal_student_teacher" required>${teachers.map(t=>`<option value="${safeAttr(t.id)}" ${t.id===teacher?'selected':''} ${t.active?'':'disabled'}>${safe(t.name)}</option>`).join('')}</select></label>`:`<div class="field wide"><span>Professor responsável</span><strong>${safe(teacherName(teacher))}</strong></div><input type="hidden" name="cal_student_teacher" value="${safeAttr(teacher)}">`;
   showModal(`<div class="eyebrow">Aluno · Agenda semanal</div><h2>Alterar professor e horários de ${safe(profile.name)}</h2>
-  <form id="calStudentSlotsForm" data-id="${safeAttr(id)}" data-teacher="${safeAttr(teacher)}"><div class="form-grid">${teacherField}</div><div class="form-section"><h3>Horários semanais do professor</h3><div class="cal-student-transfer" id="calStudentSlotChoices">${studentSlotChoices(teacher,profile.slot_ids||[])}</div></div>
+  <form id="calStudentSlotsForm" data-id="${safeAttr(id)}" data-teacher="${safeAttr(teacher)}" novalidate><div class="form-grid">${teacherField}</div><div class="form-section"><h3>Horários semanais do professor</h3><div class="cal-student-transfer" id="calStudentSlotChoices">${studentSlotChoices(teacher,profile.slot_ids||[])}</div></div>
   <div class="cal-schedule-mode-box">
    <div class="form-grid cal-schedule-mode-dates" id="calScheduleModeDates">
     <label class="field" data-mode-field="from"><span>Data de início da alteração</span><input type="date" name="cal_from_date" min="${safeAttr(today())}" value="${safeAttr(today())}" required></label>
-    <label class="field" id="calUntilDateField" data-mode-field="until" style="display:none"><span>Data de fim da alteração</span><input type="date" name="cal_until_date" min="${safeAttr(today())}" value="${safeAttr(shift(today(),14))}"></label>
+    <label class="field" id="calUntilDateField" data-mode-field="until" style="display:none"><span>Data de fim da alteração</span><input type="date" name="cal_until_date" min="${safeAttr(today())}" value="${safeAttr(shift(today(),14))}" disabled></label>
    </div>
    <label class="cal-until-checkbox">
     <input type="checkbox" name="cal_has_until_date" value="1">
@@ -1791,6 +1825,12 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(f.id==='calStudentSlotsForm'){
    const profile=state.studentProfile;
    if(!profile||profile.id!==f.dataset.id)throw new Error('O perfil do aluno foi alterado. Abra-o novamente.');
+   if(typeof f.checkValidity==='function'&&!f.checkValidity()){
+    const firstInvalid=f.querySelector(':invalid');
+    const lbl=firstInvalid?.closest('label')?.querySelector('span')?.textContent?.trim()||firstInvalid?.name||'campo obrigatório';
+    if(firstInvalid&&firstInvalid.offsetParent!==null){try{firstInvalid.reportValidity();}catch(_){}}
+    throw new Error(`Verifique o campo "${lbl}": ${firstInvalid?.validationMessage||'valor inválido.'}`);
+   }
    const newTeacher=f.elements.cal_student_teacher.value,oldTeacher=profile.teacher_id||profile.contracts?.find(c=>c.status==='signed')?.teacher_id;
    const teacherChanged=newTeacher!==oldTeacher;
    if(teacherChanged&&!canAdmin())throw new Error('Somente o administrador pode transferir alunos para outro professor.');
@@ -1799,7 +1839,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    if(selected.length!==expectedCount)throw new Error(`Selecione ${expectedCount} horário(s) semanais, conforme o pacote atual.`);
    const rawFrom=f.elements.cal_from_date?.value||'';
    const hasUntil=!!f.elements.cal_has_until_date?.checked;
-   const rawUntil=f.elements.cal_until_date?.value||'';
+   const rawUntil=hasUntil?(f.elements.cal_until_date?.value||''):'';
    let fromDate=null,untilDate=null;
    if(rawFrom&&rawFrom<today())throw new Error('A data de início não pode ser anterior a hoje.');
    if(hasUntil){
@@ -1811,13 +1851,22 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    }
    const hasDiffFutureLessons=(profile.contracts||[]).some(c=>c.status==='signed'&&(c.lessons||[]).some(l=>['scheduled','reserved'].includes(l.status)&&l.date>=(fromDate||today())&&!l.manual_override&&((l.slot_id&&!selected.includes(l.slot_id))||(l.teacher_id&&l.teacher_id!==newTeacher))));
    if(!untilDate&&!teacherChanged&&!hasDiffFutureLessons&&selected.length===(profile.slot_ids||[]).length&&selected.every(v=>(profile.slot_ids||[]).includes(v))){closeModal();return;}
-   const periodNote=untilDate?(fromDate===untilDate?` somente na semana de ${dateBR(fromDate)} (voltando ao horário habitual na semana seguinte)`:` de ${dateBR(fromDate)} até ${dateBR(untilDate)} (voltando ao horário habitual depois)`):fromDate?` a partir de ${dateBR(fromDate)}`:'';
-   const message=teacherChanged?
-    `Transferir ${profile.name} de ${teacherName(oldTeacher)} para ${teacherName(newTeacher)}${periodNote}? As aulas anteriores a ${dateBR(fromDate||today())} não serão alteradas. A partir dessa data, cada aula muda de dia dentro da mesma semana para os horários escolhidos do novo professor; aulas sem vaga na semana ficam em A reagendar. Os contratos assinados não serão alterados.`:
-    `Alterar os horários semanais de ${profile.name}${periodNote}? As aulas anteriores a ${dateBR(fromDate||today())} não serão alteradas. A partir dessa data, cada aula muda de dia dentro da mesma semana para os horários escolhidos; aulas sem vaga na semana ficam em A reagendar. Aulas realizadas e reagendamentos individuais serão preservados.`;
-   if(!await window.campanellaConfirm(message,teacherChanged?'Transferir professor responsável':'Alterar agenda do aluno',teacherChanged?'Confirmar transferência':'Confirmar alteração'))return;
    const rpcArgs={p_school:school(),p_student:profile.id,p_teacher:newTeacher,p_slots:selected};
    if(fromDate){rpcArgs.p_from_date=fromDate;rpcArgs.p_until_date=untilDate;}
+   let pendingSummary='';
+   try{
+    const preview=await call('calendar_preview_student_schedule_change',rpcArgs);
+    const items=Array.isArray(preview?.pending_items)?preview.pending_items:[];
+    if(items.length){
+     const lines=items.slice(0,10).map(it=>`• Aula #${Number(it.lesson_number)||'?'} (${it.old_date?dateBR(it.old_date):'—'}${it.old_time?' '+niceTime(it.old_time):''}): ${it.reason||'sem vaga na semana'}`).join('\n');
+     pendingSummary=`\n\nAtenção: ${items.length} aula(s) ficarão em "A reagendar":\n${lines}${items.length>10?`\n… e mais ${items.length-10} aula(s).`:''}`;
+    }
+   }catch(_){}
+   const periodNote=untilDate?(fromDate===untilDate?` somente na semana de ${dateBR(fromDate)} (voltando ao horário habitual na semana seguinte)`:` de ${dateBR(fromDate)} até ${dateBR(untilDate)} (voltando ao horário habitual depois)`):fromDate?` a partir de ${dateBR(fromDate)}`:'';
+   const message=(teacherChanged?
+    `Transferir ${profile.name} de ${teacherName(oldTeacher)} para ${teacherName(newTeacher)}${periodNote}? As aulas anteriores a ${dateBR(fromDate||today())} não serão alteradas. A partir dessa data, cada aula muda de dia dentro da mesma semana para os horários escolhidos do novo professor; aulas sem vaga na semana ficam em A reagendar. Os contratos assinados não serão alterados.`:
+    `Alterar os horários semanais de ${profile.name}${periodNote}? As aulas anteriores a ${dateBR(fromDate||today())} não serão alteradas. A partir dessa data, cada aula muda de dia dentro da mesma semana para os horários escolhidos; aulas sem vaga na semana ficam em A reagendar. Aulas realizadas e reagendamentos individuais serão preservados.`)+pendingSummary;
+   if(!await window.campanellaConfirm(message,teacherChanged?'Transferir professor responsável':'Alterar agenda do aluno',teacherChanged?'Confirmar transferência':'Confirmar alteração'))return;
    const result=await call('calendar_update_student_schedule',rpcArgs);
    closeModal();toast(`${Number(result.updated)||0} aula(s) atualizada(s)${Number(result.pending)||0?` · ${Number(result.pending)} pendente(s) de reagendamento`:''}.`);
    await reload();

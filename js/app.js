@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.9';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.9';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.9';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.9';
-import {createCalendar} from './calendar-v6.js?v=8.9.9';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.9';
-import {parseCSV,isoDate} from './csv.js?v=8.9.9';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.9';
-import {startStudentPortal} from './student-portal.js?v=8.9.9';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.9';
+import {TEMPLATES} from './templates.js?v=8.9.10';
+import {generateContractPdf} from './pdf-contract.js?v=8.9.10';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.10';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.9.10';
+import {createCalendar} from './calendar-v6.js?v=8.9.10';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.10';
+import {parseCSV,isoDate} from './csv.js?v=8.9.10';
+import {createOnboarding} from './onboarding-v67.js?v=8.9.10';
+import {startStudentPortal} from './student-portal.js?v=8.9.10';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.10';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -793,7 +793,7 @@ function login(){
      `</div>`+
     `</div>`+
    `</div>`+
-   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.9</span></div>`+
+   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.10</span></div>`+
   `</aside>`+
   `<main class="login-area">`+
    `<div class="login-header-controls">${themeSelectorMarkup()}</div>`+
@@ -853,7 +853,7 @@ function authIllustration(){
    `<h1 class="login-hero-title">Seu acesso, <span class="login-hero-accent">com total segurança.</span></h1>`+
    `<p class="login-hero-desc">Ambiente protegido para recuperação de conta e administração das suas escolas.</p>`+
   `</div>`+
-  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.9</span></div>`+
+  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.10</span></div>`+
  `</aside>`;
 }
 function authWrap(content){
@@ -1487,7 +1487,7 @@ function applyEnrollmentModeUI(f,mode){
    endDate.readOnly=false;endDate.required=true;endDate.placeholder=isOngoing?'Data final contratual':'';
    const startVal=f.elements.start_date?.value||f.elements.cal_start_date?.value||today();
    const instCount=Math.max(1,Number(f.elements.installments?.value)||6);
-   if(!isOngoing&&(!endDate.value||endDate.dataset.recurrenceManual!=='1')&&startVal&&/^\d{4}-\d{2}-\d{2}$/.test(startVal)){
+   if(!isOngoing&&!endDate.value&&startVal&&/^\d{4}-\d{2}-\d{2}$/.test(startVal)){
     endDate.value=plusMonth(startVal,instCount);
    }
   }
@@ -3642,7 +3642,7 @@ function updateInstallment(f,edited='total_amount'){
  }
  if(f.elements.total_extenso)f.elements.total_extenso.value=amountWords(Number(f.elements.total_amount.value));
  const isOngoing=f.querySelector('input[name="enrollment_origin"]:checked')?.value==='ongoing'||f.elements.enrollment_origin?.value==='ongoing';
- if(!isOngoing&&isRecurrence&&edited==='installments'&&f.elements.end_date&&f.elements.end_date.dataset.recurrenceManual!=='1'){
+ if(!isOngoing&&isRecurrence&&edited==='installments'&&f.elements.end_date&&!f.elements.end_date.value&&f.elements.end_date.dataset.recurrenceManual!=='1'){
   const startVal=f.elements.start_date?.value||f.elements.cal_start_date?.value||today();
   if(startVal&&/^\d{4}-\d{2}-\d{2}$/.test(startVal)){
    f.elements.end_date.value=plusMonth(startVal,n);
@@ -4110,12 +4110,7 @@ document.addEventListener('click',async e=>{
   const label=c.kind==='dupla'?`${s?.full_name||'Aluno 1'} & ${s2?.full_name||'Aluno 2'}`:(s?.full_name||lookup('leads',c.lead_id)?.name||'este contrato');
   if(!await window.campanellaConfirm(`Excluir DEFINITIVAMENTE o contrato/matrícula de "${label}" e remover suas aulas agendadas? Esta ação não pode ser desfeita.`,'Excluir contrato / matrícula','Excluir'))return;
   const {error:rpcErr}=await sb.rpc('delete_contract_cascade',{p_school:ui.schoolId,p_contract_id:id});
-  if(rpcErr){
-   try{await sb.from('calendar_lessons').delete().eq('school_id',ui.schoolId).eq('contract_id',id);}catch(_){}
-   try{await sb.from('contracts').update({previous_contract_id:null}).eq('school_id',ui.schoolId).eq('previous_contract_id',id);}catch(_){}
-   const {error:delErr}=await sb.from('contracts').delete().eq('school_id',ui.schoolId).eq('id',id);
-   if(delErr)throw delErr;
-  }
+  if(rpcErr)throw rpcErr;
   toast('Contrato / matrícula excluído.');
   return refresh();
  }
@@ -4447,7 +4442,7 @@ document.addEventListener('change',async e=>{
  if(e.target.name==='installments')e.target.dataset.userEdited='1';
  if(e.target.name==='start_date'&&e.target.form){
   const isOngoing=e.target.form.elements.enrollment_origin?.value==='ongoing'||e.target.form.dataset.ongoing==='1';
-  if(!isOngoing&&e.target.form.elements.enrollment_mode?.value==='recurrence'&&e.target.form.elements.end_date&&e.target.form.elements.end_date.dataset.recurrenceManual!=='1'&&/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){
+  if(!isOngoing&&e.target.form.elements.enrollment_mode?.value==='recurrence'&&e.target.form.elements.end_date&&!e.target.form.elements.end_date.value&&e.target.form.elements.end_date.dataset.recurrenceManual!=='1'&&/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){
    const instCount=Math.max(1,Number(e.target.form.elements.installments?.value)||6);
    e.target.form.elements.end_date.value=plusMonth(e.target.value,instCount);
   }

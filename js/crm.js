@@ -1,6 +1,6 @@
 // CAMPANELLA V2 | CRM & Pipeline Personalizável + Tags Coloridas + Agenda Docente.
-import {$,$$,safe,today,dateBR,onlyDigits,formData,randomToken,sha256} from './utils.js?v=8.9.9';
-import {isoDate} from './csv.js?v=8.9.9';
+import {$,$$,safe,today,dateBR,onlyDigits,formData,randomToken,sha256} from './utils.js?v=8.9.10';
+import {isoDate} from './csv.js?v=8.9.10';
 
 // Mantido apenas para compatibilidade caso algum script externo importe CRM_STAGES
 export const CRM_STAGES={
@@ -1634,9 +1634,10 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
     syncLocalLead(saved||{id,crm_outcome:outcome,crm_column_id:null,crm_loss_reason:!isWon?fd.reason:null,crm_archived_at:new Date().toISOString()});
     await log(id,'archive',isWon?'Negócio fechado':'Oportunidade encerrada',`${fd.reason?'Motivo: '+fd.reason+'\n':''}${fd.details||''}`.trim());
     closeDialog();
+    closeModal();
+    state.lead=null;
     state.tab=outcome;
     refreshView();
-    detail(id);
     toast(isWon?'Negócio fechado com sucesso!':'Oportunidade arquivada.');
     await refresh();
    }catch(err){
@@ -1928,6 +1929,14 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
     processed=Math.min(total,i+slice.length);
     renderProgress(processed);
    }
+  }catch(err){
+   if(imported>0){
+    try{await refresh();refreshView();}catch(_){}
+    const msg=`Erro durante a importação (${err?.message||err}). ${imported} lead(s) dos lotes anteriores já foram salvos; reimporte o mesmo arquivo para concluir (duplicatas serão ignoradas).`;
+    if(host)host.innerHTML=`<div class="crm-import-progress" role="alert"><p class="crm-import-progress-warn">${safe(msg)}</p></div>`;
+    throw new Error(msg);
+   }
+   throw err;
   }finally{
    window.removeEventListener('beforeunload',beforeUnloadHandler);
    if(confirmBtn)confirmBtn.disabled=false;
@@ -2407,7 +2416,7 @@ export function createCRM({sb,db,ui,save,refresh,showModal,closeModal,toast,erro
     const saved=await save('leads',{crm_outcome:outcome,crm_column_id:null,crm_loss_reason:outcome==='lost'?d.reason:null,crm_archived_at:new Date().toISOString()},id);
     syncLocalLead(saved||{id,crm_outcome:outcome,crm_column_id:null,crm_loss_reason:outcome==='lost'?d.reason:null,crm_archived_at:new Date().toISOString()});
     await log(id,'archive',outcome==='won'?'Negócio fechado':'Oportunidade encerrada',`${d.reason||''}\n${d.details||''}`.trim());
-    state.tab=outcome;closeModal();refreshView();detail(id);toast(outcome==='won'?'Negócio fechado registrado!':'Oportunidade arquivada.');await refresh();return;
+    state.tab=outcome;closeModal();state.lead=null;refreshView();toast(outcome==='won'?'Negócio fechado registrado!':'Oportunidade arquivada.');await refresh();return;
    }
    if(f.id==='crmImportForm'){
     const file=f.elements.csv_file.files[0];if(!file||file.size>800000)throw new Error('Selecione CSV com no máximo 800 KB');
