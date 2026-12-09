@@ -17,7 +17,8 @@ Fluxo principal:
 
 ### Grade Semanal (`Horários`) e `Agenda`
 - **Horários (grade recorrente):** grade semanal interativa de segunda a domingo (blocos de 15 a 240 minutos, padrão de 60 minutos). Exibe os alunos associados aos blocos habituais e as vagas disponíveis (`calendar_weekly_roster`).
-- **Edição de horário fixo:** operação SQL transacional com aviso prévio de aulas e alunos afetados. Move apenas aulas futuras regulares vinculadas ao slot (`calendar_lessons.slot_id`), preservando aulas passadas, concluídas ou reagendadas individualmente. Se houver conflito irresolúvel, nenhuma alteração parcial é salva.
+- **Edição de horário fixo:** operação SQL transacional mostrando antes as aulas e os alunos afetados. Move apenas aulas futuras regulares vinculadas ao slot (`calendar_lessons.slot_id`), preservando aulas passadas, concluídas ou reagendadas individualmente. Se houver conflito irresolúvel, nenhuma alteração parcial é salva.
+- **Cancelamento com data / cancelamento agendado (`close_enrollment`, `update_scheduled_cancellation`, `apply_due_enrollment_cancellations`):** o encerramento diferencia **Cancelamento** e **Término do contrato** com data do último dia de aula. Em cancelamento com data futura (*Cancelamento agendado*), as aulas após a data são canceladas imediatamente e, quando a data passa, a matrícula vira Cancelada e o horário semanal é liberado automaticamente. É possível alterar a data ou desfazer o cancelamento agendado antes do prazo.
 - **Agenda:** consulta de aulas, bloqueios e reagendamentos nas visões diária, semanal e mensal, além da criação de disponibilidade pontual pelo botão **Horário avulso** (com data específica).
 
 ### Fichas Iniciais e Entrevistas (`entrevista`)

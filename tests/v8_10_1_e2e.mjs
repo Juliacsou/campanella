@@ -157,23 +157,23 @@ function handleRpc(state, name, body) {
     return { updated_lessons: 0, preserved_lessons: 0 };
   }
   if (name === 'close_enrollment') {
-    // Exige exatamente os argumentos da assinatura 7-arg (p_keep_until_date boolean!)
-    assert.equal(typeof body.p_keep_until_date, 'boolean', 'close_enrollment deve receber p_keep_until_date boolean');
+    assert.ok(['cancelled', 'term_end'].includes(body.p_closure_type), 'close_enrollment deve receber p_closure_type');
     const c = state.tables.contracts.find(x => x.id === body.p_contract_id);
     const e = state.tables.enrollments.find(x => x.id === c?.enrollment_id);
-    if (body.p_keep_until_date) {
-      if (e) { e.cancellation_effective_date = body.p_closed_date; e.cancellation_reason = body.p_reason; }
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (body.p_closure_type === 'cancelled' && body.p_closed_date > todayIso) {
+      if (e) { e.cancellation_notice_at = todayIso; e.cancellation_effective_date = body.p_closed_date; e.closure_reason = body.p_reason; }
       if (c) {
-        c.terms = { ...(c.terms || {}), cancellation_effective_date: body.p_closed_date, cancellation_reason: body.p_reason };
-        c.audit = { ...(c.audit || {}), cancellation_notice: { keep_until_date: true, effective_date: body.p_closed_date, reason: body.p_reason } };
+        c.closure_reason = body.p_reason;
+        c.audit = { ...(c.audit || {}), scheduled_cancellation: { type: 'cancelled', effective_date: body.p_closed_date, reason: body.p_reason } };
       }
-      return { ok: true, mode: 'notice', effective_date: body.p_closed_date, cancelled_lessons: 0 };
+      return { status: 'scheduled_cancellation', closure_type: 'cancelled', effective_date: body.p_closed_date, cancelled_lessons: 0 };
     } else {
-      if (e) { e.status = 'cancelled'; e.closed_at = new Date().toISOString(); e.closure_reason = body.p_reason; }
+      if (e) { e.status = body.p_closure_type === 'term_end' ? 'closed' : 'cancelled'; e.closed_at = new Date().toISOString(); e.closure_reason = body.p_reason; }
       if (c) { c.status = 'closed'; c.closed_at = new Date().toISOString(); c.closure_reason = body.p_reason; }
       const st = state.tables.students.find(s => s.id === c?.student_id);
-      if (st) { st.calendar_teacher_id = null; st.calendar_slot_ids = []; }
-      return { ok: true, mode: 'immediate', effective_date: body.p_closed_date, cancelled_lessons: 1 };
+      if (st && body.p_closure_type === 'cancelled') { st.calendar_teacher_id = null; st.calendar_slot_ids = []; }
+      return { status: e?.status || 'cancelled', closure_type: body.p_closure_type, effective_date: body.p_closed_date, cancelled_lessons: 1 };
     }
   }
   if (name === 'calendar_adjust_ongoing_balance') {
@@ -270,7 +270,7 @@ async function run() {
     await loginPage.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle0' });
     await loginPage.waitForSelector('.login-art-pill', { timeout: 10000 });
     const loginText = await loginPage.$eval('.login-art-pill', el => el.textContent.trim());
-    assert.match(loginText, /^v8\.10\.\d+$/, `Tela de login deve exibir v8.10.x (obtido: ${loginText})`);
+    assert.match(loginText, /^v8\.(10|11)\.\d+$/, `Tela de login deve exibir v8.10.x ou v8.11.x (obtido: ${loginText})`);
     await loginPage.close();
     console.log('1) OK: Tela de login exibe v8.10.1!');
 
@@ -307,33 +307,36 @@ async function run() {
     assert.ok(ovRow && ovRow.includes('Excedente') && !ovRow.includes('Data original:'), `Aula excedente deve exibir "Excedente" e ocultar "Data original:". Obtido: ${ovRow}`);
     console.log('   OK: D109 UI (Excedente sem data teorica; feriado mantem Data original) PASSOU!');
 
-    // 3) D110 UI: Cancelamento imediato (p_keep_until_date: false) no S1
-    console.log('3) Verificando D110 UI (Cancelar / encerrar matricula imediato e com aviso previo)...');
+    // 3) D110/CANC UI: Cancelamento imediato e agendado no S1 e S2
+    console.log('3) Verificando D110/CANC UI (Cancelar / encerrar matricula imediato e agendado)...');
     await page.click('[data-action="calProfileMainTab"][data-tab="contratos"]');
     await page.waitForSelector(`[data-action="closeEnrollment"][data-id="${C1}"]`, { timeout: 5000 });
     await page.evaluate(cid => { document.querySelector(`[data-action="closeEnrollment"][data-id="${cid}"]`)?.click(); }, C1);
     await page.waitForSelector('#closeEnrollmentForm', { timeout: 5000 });
-    await page.select('#closeEnrollmentMode', 'immediate');
+    await page.select('#closeEnrollmentType', 'cancelled');
     await page.type('#closeEnrollmentForm input[name="reason"]', 'TESTE DEV cancelamento imediato');
     await page.click('#closeEnrollmentForm button[type="submit"]');
     await page.waitForFunction(() => !document.querySelector('#closeEnrollmentForm') && (document.querySelector('#pageContent')?.textContent || '').includes('Cancelada'), { timeout: 8000 });
     const immCall = state.rpcLog.find(r => r.rpc === 'close_enrollment' && r.body.p_contract_id === C1);
     assert.ok(immCall, 'Deve chamar RPC close_enrollment para C1');
-    assert.strictEqual(immCall.body.p_keep_until_date, false, 'Cancelamento imediato deve enviar p_keep_until_date === false');
+    assert.strictEqual(immCall.body.p_closure_type, 'cancelled', 'Cancelamento imediato deve enviar p_closure_type === cancelled');
 
-    // Aviso previo no S2 (p_keep_until_date: true)
+    // Cancelamento agendado no S2 (data futura)
     await page.evaluate(async (sid) => { await window.campanellaTest.studentDetail(sid, { tab: 'contratos' }); }, S2);
     await page.waitForSelector(`[data-action="closeEnrollment"][data-id="${C2}"]`, { timeout: 5000 });
     await page.evaluate(cid => { document.querySelector(`[data-action="closeEnrollment"][data-id="${cid}"]`)?.click(); }, C2);
     await page.waitForSelector('#closeEnrollmentForm', { timeout: 5000 });
-    await page.select('#closeEnrollmentMode', 'notice');
-    await page.type('#closeEnrollmentForm input[name="reason"]', 'TESTE DEV aviso previo');
+    await page.select('#closeEnrollmentType', 'cancelled');
+    const futDate = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+    await page.$eval('#closeEnrollmentForm input[name="closed_date"]', (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, futDate);
+    await page.type('#closeEnrollmentForm input[name="reason"]', 'TESTE DEV cancelamento agendado');
     await page.click('#closeEnrollmentForm button[type="submit"]');
-    await page.waitForFunction(() => !document.querySelector('#closeEnrollmentForm') && (document.querySelector('#pageContent')?.textContent || '').includes('Aviso prévio'), { timeout: 8000 });
-    const noticeCall = state.rpcLog.find(r => r.rpc === 'close_enrollment' && r.body.p_contract_id === C2);
-    assert.ok(noticeCall, 'Deve chamar RPC close_enrollment para C2');
-    assert.strictEqual(noticeCall.body.p_keep_until_date, true, 'Aviso previo deve enviar p_keep_until_date === true');
-    console.log('   OK: D110 UI (imediato e aviso previo chamando close_enrollment com boolean + D107) PASSOU!');
+    await page.waitForFunction(() => !document.querySelector('#closeEnrollmentForm') && (document.querySelector('#pageContent')?.textContent || '').includes('Cancelamento agendado para'), { timeout: 8000 });
+    const schedCall = state.rpcLog.find(r => r.rpc === 'close_enrollment' && r.body.p_contract_id === C2);
+    assert.ok(schedCall, 'Deve chamar RPC close_enrollment para C2');
+    assert.strictEqual(schedCall.body.p_closure_type, 'cancelled', 'Cancelamento agendado deve enviar p_closure_type === cancelled');
+    assert.strictEqual(schedCall.body.p_closed_date, futDate, 'Cancelamento agendado deve enviar data futura');
+    console.log('   OK: D110/CANC UI (imediato e agendado chamando close_enrollment 4-arg + D107) PASSOU!');
 
     assert.equal(consoleErrors.length, 0, `0 erros de console esperados; obtidos: ${consoleErrors.join('; ')}`);
     assert.equal(pageErrors.length, 0, `0 pageerrors esperados; obtidos: ${pageErrors.join('; ')}`);

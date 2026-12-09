@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.2';
-import {createCalendarV9} from './calendar-v9.js?v=8.10.2';
-import {createClassReport} from './class-report.js?v=8.10.2';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.10.2';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.11.0';
+import {createCalendarV9} from './calendar-v9.js?v=8.11.0';
+import {createClassReport} from './class-report.js?v=8.11.0';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.11.0';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -1283,15 +1283,17 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    <button type="button" role="tab" aria-selected="${activeTab==='reports'}" class="cal-profile-tab ${activeTab==='reports'?'is-active':''}" data-action="calProfileMainTab" data-tab="reports">${navIcon('list')} <span>Class Report</span> <span class="cal-tab-badge">${reportsFilledCount}</span></button>
   </nav>`;
 
+  const schedCancelContract=contracts.find(c=>c.scheduled_cancellation_date&&c.scheduled_cancellation_date>=today());
+  const schedCancelBanner=schedCancelContract?`<div class="notice" style="margin-bottom:12px"><strong>Cancelamento agendado para ${dateBR(schedCancelContract.scheduled_cancellation_date)}</strong> · A matrícula e o horário continuam ativos até essa data. Para alterar professor/horários ou mover aulas para depois dessa data, altere ou desfaça o cancelamento agendado na aba Contratos e matrículas.</div>`:'';
   const weeklySlotsSection=`<section class="panel cal-section cal-profile-subsection"><div class="panel-head"><h2>Horários semanais atuais</h2>${contracts.some(c=>c.status==='signed'||['active','scheduled'].includes(c.enrollment_status))?control('calEditStudentSlots','Alterar professor e horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}</div><div class="cal-student-slots">${slotTags||'<span class="muted">Não há horário fixo associado nesta matrícula.</span>'}</div>${tempBanner}${planned?`<p class="form-note">${planned} aula(s) anterior(es) sem registro de realização.</p>`:''}</section>`;
 
   let tabContent='';
   if(activeTab==='sobre'){
    const activeContract=contracts.find(c=>c.status==='signed')||contracts[0];
    const quickSummary=activeContract?`<section class="panel cal-section"><div class="panel-head"><h2>Resumo da matrícula atual</h2><button type="button" class="btn mini light" data-action="calProfileMainTab" data-tab="calendario">Abrir calendário →</button></div><div class="profile-grid"><div class="detail-item"><span>Curso / Pacote</span><strong>${safe(activeContract.course||'Aulas')} · ${safe(activeContract.package||'Pacote')}</strong></div><div class="detail-item"><span>Vigência</span><strong>${activeContract.start?dateBR(activeContract.start):'—'} a ${activeContract.contract_end?dateBR(activeContract.contract_end):'—'}</strong></div><div class="detail-item"><span>Modalidade</span><strong>${activeContract.kind==='dupla'?`Dupla${activeContract.partner_name?` com ${safe(activeContract.partner_name)}`:''}`:'Individual'}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(activeContract.teacher_name||teacherName(activeContract.teacher_id))}</strong></div></div></section>`:'';
-   tabContent=`${basic}${weeklySlotsSection}${quickSummary}`;
+   tabContent=`${schedCancelBanner}${basic}${weeklySlotsSection}${quickSummary}`;
   }else if(activeTab==='contratos'&&admin){
-   tabContent=`<section class="panel cal-section"><div class="panel-head"><h2>Contratos e matrículas <span class="cal-count">${contractCount}</span></h2></div>${contractCards}</section>`;
+   tabContent=`${schedCancelBanner}<section class="panel cal-section"><div class="panel-head"><h2>Contratos e matrículas <span class="cal-count">${contractCount}</span></h2></div>${contractCards}</section>`;
   }else if(activeTab==='calendario'){
    const profileCalTab=['year','month','list'].includes(state.profileCalTab)?state.profileCalTab:'year';
    const profileCalDate=state.profileCalDate||today();
@@ -1300,7 +1302,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
     ${weeklySlotsSection}
     <section class="panel cal-section cal-lessons-tabs-section"><div class="cal-lessons-tabs" role="tablist"><button type="button" class="cal-lessons-tab ${(state.studentLessonsTab||'future')==='future'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="future">Próximas aulas <span class="cal-count">${future.length}</span></button><button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='past'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="past">Datas passadas <span class="cal-count">${past.length}</span></button>${pending.length?`<button type="button" class="cal-lessons-tab ${state.studentLessonsTab==='pending'?'is-active':''}" data-action="calStudentLessonsTab" data-tab="pending">Para reagendar <span class="cal-count">${pending.length}</span></button>`:''}</div><div data-lessons-tab-panel="future" style="display:${(state.studentLessonsTab||'future')==='future'?'block':'none'}"><div class="panel-head"><h2>Próximas aulas <span class="cal-count">${future.length}</span></h2></div>${allLessonRows(future)}</div><div data-lessons-tab-panel="past" style="display:${state.studentLessonsTab==='past'?'block':'none'}"><div class="panel-head"><h2>Datas passadas · Histórico de aulas e presenças <span class="cal-count">${past.length}</span></h2></div>${doneBefore>0?`<p class="form-note" style="margin-bottom:12px">Este aluno possui ${doneBefore} aula(s) realizadas antes do início no sistema. O histórico abaixo exibe apenas as aulas registradas no Campanella.</p>`:''}${allLessonRows(past)}</div>${pending.length?`<div data-lessons-tab-panel="pending" style="display:${state.studentLessonsTab==='pending'?'block':'none'}"><div class="panel-head"><h2>Aulas para reagendar <span class="cal-count">${pending.length}</span></h2></div>${allLessonRows(pending)}</div>`:''}</section>
    </div>`;
-   tabContent=`<section class="panel cal-section cc-profile-cal-panel">
+   tabContent=`${schedCancelBanner}<section class="panel cal-section cc-profile-cal-panel">
     <div class="cc-profile-cal-container">
      <div class="cc-profile-tab-bar">
       <div class="cc-segmented" role="tablist">
@@ -1403,6 +1405,8 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   if(!profile||profile.id!==id)throw new Error('Abra o perfil do aluno antes de alterar os horários.');
   const current=profile.contracts?.find(c=>c.status==='signed');
   if(!current)throw new Error('O aluno não possui matrícula assinada disponível.');
+  const schedCancel=profile.contracts?.find(c=>c.scheduled_cancellation_date&&c.scheduled_cancellation_date>=today());
+  if(schedCancel)throw new Error(`Esta matrícula tem cancelamento agendado para ${dateBR(schedCancel.scheduled_cancellation_date)}. Altere ou desfaça o cancelamento agendado antes.`);
   const teacher=profile.teacher_id||current.teacher_id;
   const teachers=data().teachers.filter(t=>t.active||t.id===teacher).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const teacherField=canAdmin()?`<label class="field wide"><span>Professor responsável</span><select name="cal_student_teacher" required>${teachers.map(t=>`<option value="${safeAttr(t.id)}" ${t.id===teacher?'selected':''} ${t.active?'':'disabled'}>${safe(t.name)}</option>`).join('')}</select></label>`:`<div class="field wide"><span>Professor responsável</span><strong>${safe(teacherName(teacher))}</strong></div><input type="hidden" name="cal_student_teacher" value="${safeAttr(teacher)}">`;

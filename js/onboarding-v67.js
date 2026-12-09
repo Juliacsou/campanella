@@ -1,6 +1,6 @@
 // Campanella V6.10 - assistente acessivel, hierarquia de instrucoes e rolagem por etapa.
 // Importacoes sempre limitadas a uma unica escola. Confirmacoes e gravacoes no Supabase.
-import {parseCSV,isoDate} from './csv.js?v=8.10.2';
+import {parseCSV,isoDate} from './csv.js?v=8.11.0';
 
 const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
 const digits=v=>String(v||'').replace(/\D/g,'');
@@ -355,7 +355,9 @@ export function createOnboarding({db,ui,sb,calendar,canAdmin,render,refresh,safe
    const isPreexisting=!r.modelo||['preexistente','sem contrato','sem_contrato','contrato preexistente','fisico','externo'].includes(normalize(r.modelo));
    let model=null;
    if(!isPreexisting){
-    model=resolveByName(db.contract_types.filter(c=>c.active),r.modelo||p.contract_type_id,'Modelo de contrato');
+    const activeModels=db.contract_types.filter(c=>c.active);
+    if(!activeModels.length)throw Error('Cadastre um modelo de contrato em Serviços e contratos > Modelos de contratos.');
+    model=resolveByName(activeModels,r.modelo||p.contract_type_id,'Modelo de contrato');
     if(s.is_minor!==null&&s.is_minor!==undefined){
      const minor=Boolean(s.is_minor||s.guardian_name||s.guardian_cpf);
      if(model.kind!==(minor?'menor':'individual'))throw Error('Modelo do contrato incompatível com a idade do aluno');
@@ -406,7 +408,9 @@ export function createOnboarding({db,ui,sb,calendar,canAdmin,render,refresh,safe
    const isPreexisting=!r.modelo||['preexistente','sem contrato','sem_contrato','contrato preexistente','fisico','externo'].includes(normalize(r.modelo));
    let model=null;
    if(!isPreexisting){
-    model=resolveByName(db.contract_types.filter(c=>c.active&&(c.kind==='dupla'||c.kind==='menor')),r.modelo||p.contract_type_id,'Modelo de contrato');
+    const activeDuoModels=db.contract_types.filter(c=>c.active&&(c.kind==='dupla'||c.kind==='menor'));
+    if(!activeDuoModels.length)throw Error('Cadastre um modelo de contrato em Serviços e contratos > Modelos de contratos.');
+    model=resolveByName(activeDuoModels,r.modelo||p.contract_type_id,'Modelo de contrato');
    }
    const isOngoing=['em_andamento','andamento','ongoing'].includes(normalize(r.tipo||r.tipo_matricula||''))||Boolean(r.agendar_aulas_a_partir_de||r.saldo_aulas||r.aulas_restantes);
    const start=isoDateFor(r.data_inicio);if(!/^\d{4}-\d\d-\d\d$/.test(start)||start==='INVALID_DATE'||(!isOngoing&&start<today())||Number.isNaN(new Date(start+'T12:00:00Z').valueOf()))throw Error(isOngoing?'Data de início inválida':'Data de início inválida ou passada');

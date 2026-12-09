@@ -217,14 +217,14 @@ async function run() {
   const consoleErrors = [];
   const pageErrors = [];
   try {
-    // 1) Tela de login exibe v8.10.2
+    // 1) Tela de login exibe versao atual (v8.10.x / v8.11.x)
     const loginPage = await browser.newPage();
     await setupSupabaseInterceptor(loginPage, state);
     await loginPage.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle0' });
     await loginPage.waitForSelector('.login-art-pill', { timeout: 10000 });
-    assert.strictEqual(await loginPage.$eval('.login-art-pill', el => el.textContent.trim()), 'v8.10.2', 'Login deve exibir v8.10.2');
+    assert.match(await loginPage.$eval('.login-art-pill', el => el.textContent.trim()), /^v8\.(10|11)\.\d+$/, 'Login deve exibir versao atual');
     await loginPage.close();
-    console.log('1) OK: Tela de login exibe v8.10.2!');
+    console.log('1) OK: Tela de login exibe versao atual!');
 
     // 2) Sessao autenticada
     const page = await browser.newPage();

@@ -1,14 +1,13 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.10.2';
-import {generateContractPdf} from './pdf-contract.js?v=8.10.2';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.10.2';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.10.2';
-import {createCalendar} from './calendar-v6.js?v=8.10.2';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.2';
-import {parseCSV,isoDate} from './csv.js?v=8.10.2';
-import {createOnboarding} from './onboarding-v67.js?v=8.10.2';
-import {startStudentPortal} from './student-portal.js?v=8.10.2';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.10.2';
+import {generateContractPdf} from './pdf-contract.js?v=8.11.0';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.11.0';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.11.0';
+import {createCalendar} from './calendar-v6.js?v=8.11.0';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.11.0';
+import {parseCSV,isoDate} from './csv.js?v=8.11.0';
+import {createOnboarding} from './onboarding-v67.js?v=8.11.0';
+import {startStudentPortal} from './student-portal.js?v=8.11.0';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.11.0';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -20,6 +19,7 @@ const sb = IS_PUBLIC_PORTAL
  : createClient(SUPA_URL, KEY);
 // Campanella V6: calendario interno. As integracoes de assinaturas/Drive seguem suspensas.
 const EXTERNAL_SIGNATURE_ENABLED=false;
+const dueCancellationsCheckedSchools=new Set();
 const db={leads:[],interviews:[],packages:[],students:[],contracts:[],enrollments:[],profiles:[],teachers:[],contract_types:[],school_settings:[],interview_invites:[],external_signatures:[],crm_followups:[],crm_appointments:[],crm_activities:[],crm_pipeline_columns:[],crm_tags:[]};
 const ui={page:'dashboard',user:null,role:null,teacherId:null,teacherSchoolName:null,teacherAccess:[],schoolId:null,schools:[],memberships:[],schoolMembers:[],schoolAdmins:null,emailConfirmCallback:false,isPlatformAdmin:false,schoolLicense:null,licenseActive:false,licenseChecking:true,licenses:[],platformSchools:[],platformProfiles:[],platformKeys:[],platformEvents:[],platformRenewalKeys:[],platformSearch:'',platformFilter:'all',newlyIssuedKey:null,driveConnection:null,search:'',expiry:'all',leadStatus:'all',interviewStatus:'all',contractStatus:'all',enrollmentTab:'current',studentTab:'active',studentId:null,studentReturnPage:'directory',contractTab:'current',interviewTab:'current',sidebarCollapsed:(()=>{try{return localStorage.getItem('campanella:sidebar-collapsed')==='true';}catch(e){return false;}})(),expandedNavGroups:null};
 
@@ -793,7 +793,7 @@ function login(){
      `</div>`+
     `</div>`+
    `</div>`+
-   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.2</span></div>`+
+   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.11.0</span></div>`+
   `</aside>`+
   `<main class="login-area">`+
    `<div class="login-header-controls">${themeSelectorMarkup()}</div>`+
@@ -853,7 +853,7 @@ function authIllustration(){
    `<h1 class="login-hero-title">Seu acesso, <span class="login-hero-accent">com total segurança.</span></h1>`+
    `<p class="login-hero-desc">Ambiente protegido para recuperação de conta e administração das suas escolas.</p>`+
   `</div>`+
-  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.2</span></div>`+
+  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.11.0</span></div>`+
  `</aside>`;
 }
 function authWrap(content){
@@ -1111,7 +1111,15 @@ async function refresh(){
  await reloadLicenseState();if(!ui.licenseActive){for(const k of Object.keys(db))db[k]=[];render();return;}
  const [{data:members,error:memberError}]=await Promise.all([
   sb.from('school_members').select('user_id,role,created_at').eq('school_id',schoolId),
-  (async()=>{try{await sb.rpc('crm_sync_pipeline',{p_school:schoolId});}catch(e){console.warn('Sync pipeline:',e?.message);}})()
+  (async()=>{try{await sb.rpc('crm_sync_pipeline',{p_school:schoolId});}catch(e){console.warn('Sync pipeline:',e?.message);}})(),
+  (async()=>{
+   if(dueCancellationsCheckedSchools.has(schoolId))return;
+   dueCancellationsCheckedSchools.add(schoolId);
+   try{
+    const {error:dueErr}=await sb.rpc('apply_due_enrollment_cancellations',{p_school:schoolId});
+    if(dueErr)console.warn('apply_due_enrollment_cancellations:',dueErr.message);
+   }catch(e){console.warn('apply_due_enrollment_cancellations:',e?.message);}
+  })()
  ]);
  if(version!==refreshVersion||ui.schoolId!==schoolId){ensureBootCleared();return;}
  if(memberError)throw memberError;
@@ -1219,12 +1227,21 @@ async function waitAndRefreshAfterActivation(studentId,contractId){
   if(ready)await refresh();
  }
 }
+function scheduledCancellationDate(c){
+ const e=enrollmentForContract(c);
+ const eff=e?.cancellation_effective_date||c?.audit?.scheduled_cancellation?.effective_date||'';
+ const hasScheduled=e
+  ?(Boolean(e.cancellation_notice_at&&eff)&&['active','scheduled','expired'].includes(e.status))
+  :(c?.status==='signed'&&Boolean(c?.audit?.scheduled_cancellation?.effective_date));
+ return hasScheduled&&eff>=today()?eff:'';
+}
 function enrollmentState(c){
  const e=enrollmentForContract(c);
  if(e){
   if(e.status==='cancelled')return 'cancelled';
   if(e.status==='closed')return 'closed';
   if(e.status==='pending')return null;
+  if(e.cancellation_notice_at&&e.cancellation_effective_date&&e.cancellation_effective_date<today())return 'cancelled';
   const start=e.start_date||c.terms?.start_date||'';
   const end=e.end_date||c.terms?.end_date||'';
   if(start&&start>today())return 'scheduled';
@@ -1237,8 +1254,9 @@ function enrollmentState(c){
 }
 function contractExtraBadges(c){
  let badges='';
- if(c.status==='signed'&&c.audit?.cancellation_notice?.keep_until_date&&c.audit?.cancellation_notice?.effective_date){
-  badges+=` <span class="pill pill-sent" title="Cancelamento com aviso prévio">Aviso prévio até ${dateBR(c.audit.cancellation_notice.effective_date)}</span>`;
+ const schedCancel=scheduledCancellationDate(c);
+ if(schedCancel){
+  badges+=` <span class="pill pill-sent" title="Cancelamento agendado">Cancelamento agendado para ${dateBR(schedCancel)}</span>`;
  }
  if(Array.isArray(c.audit?.addendums)&&c.audit.addendums.length){
   badges+=` <span class="pill pill-signed" title="Contrato com aditivo registrado">Aditivo (${c.audit.addendums.length})</span>`;
@@ -1401,6 +1419,10 @@ function formatSchedule(schedule,weeklyDays=[],lessonTime='18:00'){
 function dbCalendarSlotId(item,selected){return calendar.slotIdForSchedule(item,selected);}
 function scheduleFromRecord(i){return normalSchedule(i?.lesson_schedule||i?.current_schedule,i?.weekly_days||i?.current_weekly_days,i?.lesson_time||i?.current_lesson_time||'18:00')}
 function weeksOrCustom(){return `<option value="">Personalizado · sem pacote</option>`;}
+function hasValidContractModels(kind){
+ const allowed=kind==='dupla'?['dupla','menor']:['individual','menor'];
+ return db.contract_types.some(t=>t.active&&allowed.includes(t.kind)&&analyzeContractMarkers(t.body_text||'',t.kind).valid);
+}
 function contractOptions(kind,pkgId,selected=''){
  const pkg=lookup('packages',pkgId),allowed=kind==='dupla'?['dupla','menor']:['individual','menor'];
  const validTypes=db.contract_types.filter(t=>t.active&&allowed.includes(t.kind)&&analyzeContractMarkers(t.body_text||'',t.kind).valid);
@@ -1650,7 +1672,9 @@ function contractActionsMenu(c){
   if(c.status==='signed'&&c.audit?.method!=='manual_registry'&&!isOngoing)opt('proof','Baixar cópia do registro anterior (HTML)');
  }
  if(c.status==='signed'){
+  const schedCancel=scheduledCancellationDate(c);
   opt('contractAddendum','Registrar aditivo contratual');
+  if(schedCancel)opt('manageScheduledCancellation','Alterar cancelamento agendado');
   opt('closeEnrollment','Cancelar / encerrar matrícula','danger');
  }
  if(canAdmin())opt('removeEnrollment','Excluir matrícula','danger');
@@ -1679,6 +1703,8 @@ function attachOriginalPdfModal(contractId){
 async function adjustOngoingBalanceModal(contractId){
  const c=lookup('contracts',contractId);
  if(!c)return toast('Contrato não encontrado.',true);
+ const schedCancel=scheduledCancellationDate(c);
+ if(schedCancel)return toast(`Esta matrícula tem cancelamento agendado para ${dateBR(schedCancel)}. Altere ou desfaça o cancelamento agendado antes.`,true);
  const st=lookup('students',c.student_id);
  const t=lookup('teachers',c.terms?.teacher_id);
  const currentRemaining=c.terms?.remaining_lessons??c.terms?.lessons_count;
@@ -1961,8 +1987,9 @@ function studentsView(){
    return row([nameLabel,safe(c.terms?.package_name||'Personalizado'),`${dateBR(c.terms?.start_date)} — ${dateBR(c.terms?.end_date)}`,statusCell,`${(()=>{
   const canRenew=['signed','closed','superseded'].includes(c.status);
   const canClose=c.status==='signed';
+  const schedCancel=canClose?scheduledCancellationDate(c):'';
   const canCancelPending=['draft','sent','pre_enrolled','ready_manual'].includes(c.status);
-  return `<div class="actions actions-right"><button class="table-action-btn" data-action="studentDetail" data-id="${s?.id}">${ico('profile',13)} <span>Ver perfil</span></button><details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Mais ações"><span>Ações</span> ${ico('chevron',11)}</summary><div class="contract-actions-popover" role="menu">${['pre_enrolled','ready_manual'].includes(c.status)?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualDownload" data-id="${c.id}">Baixar contrato (PDF)</button>`:''}${c.status==='ready_manual'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualConfirm" data-id="${c.id}">Marcar como assinado manualmente</button>`:''}${canRenew?`<button class="contract-menu-item" type="button" role="menuitem" data-action="renew" data-id="${c.id}">${ico('restore',14)} Rematricular</button>`:''}${isOngoing&&c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="adjustOngoingBalance" data-id="${c.id}">Ajustar saldo</button>`:''}${c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="contractAddendum" data-id="${c.id}">Registrar aditivo</button>`:''}${canClose?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="closeEnrollment" data-id="${c.id}">${ico('trash',14)} Cancelar / encerrar matrícula</button>`:''}${canCancelPending?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="cancelPendingEnrollment" data-id="${c.id}">${ico('trash',14)} Cancelar matrícula</button>`:''}${canAdmin()?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="removeEnrollment" data-id="${c.id}">${ico('trash',14)} Excluir matrícula</button>`:''}</div></details></div>`;
+  return `<div class="actions actions-right"><button class="table-action-btn" data-action="studentDetail" data-id="${s?.id}">${ico('profile',13)} <span>Ver perfil</span></button><details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Mais ações"><span>Ações</span> ${ico('chevron',11)}</summary><div class="contract-actions-popover" role="menu">${['pre_enrolled','ready_manual'].includes(c.status)?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualDownload" data-id="${c.id}">Baixar contrato (PDF)</button>`:''}${c.status==='ready_manual'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualConfirm" data-id="${c.id}">Marcar como assinado manualmente</button>`:''}${canRenew?`<button class="contract-menu-item" type="button" role="menuitem" data-action="renew" data-id="${c.id}">${ico('restore',14)} Rematricular</button>`:''}${isOngoing&&c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="adjustOngoingBalance" data-id="${c.id}">Ajustar saldo</button>`:''}${c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="contractAddendum" data-id="${c.id}">Registrar aditivo</button>`:''}${schedCancel?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manageScheduledCancellation" data-id="${c.id}">Alterar cancelamento agendado</button>`:''}${canClose?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="closeEnrollment" data-id="${c.id}">${ico('trash',14)} Cancelar / encerrar matrícula</button>`:''}${canCancelPending?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="cancelPendingEnrollment" data-id="${c.id}">${ico('trash',14)} Cancelar matrícula</button>`:''}${canAdmin()?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="removeEnrollment" data-id="${c.id}">${ico('trash',14)} Excluir matrícula</button>`:''}</div></details></div>`;
 })()}`]);}),'Nenhuma matrícula neste filtro.')}</section>`;
 }
 
@@ -2012,7 +2039,10 @@ function studentProfilePage(){
   const ongoingBadge=isOngoing?`<span class="pill pill-signed" style="margin-left:6px;background:#e0e7ff;color:#3730a3;border-color:#c7d2fe">Em andamento</span>`:'';
   const addendums=Array.isArray(c.terms?.addendums)?c.terms.addendums:[];
   const addendumNote=addendums.length?`<div class="small muted" style="margin-top:4px">Aditivo(s): ${addendums.map(a=>`${safe(a.reason||'Alteração contratual')} (${dateBR(a.date)})`).join(' · ')}</div>`:'';
-  const cancelNote=c.terms?.cancellation_reason?`<div class="small muted" style="margin-top:4px">Encerramento: ${safe(c.terms.cancellation_reason)} (${dateBR(c.terms.cancellation_effective_date||c.terms.end_date)})</div>`:'';
+  const enr=enrollmentForContract(c);
+  const cancelReason=enr?.closure_reason||c.closure_reason||c.terms?.cancellation_reason||'';
+  const cancelEff=enr?.cancellation_effective_date||c.terms?.cancellation_effective_date||c.terms?.end_date;
+  const cancelNote=cancelReason?`<div class="small muted" style="margin-top:4px">Observação do encerramento: ${safe(cancelReason)} (${dateBR(cancelEff)})</div>`:'';
   const canRenew=['signed','closed','superseded'].includes(c.status);
   return `<div class="cal-lesson-row"><div class="cal-lesson-main"><strong>${safe(c.terms?.package_name||'Contrato')} · ${safe(c.terms?.course||'Aulas')} ${isPre&&!isOngoing?'<span class="pill pill-signed" style="margin-left:6px">Contrato preexistente</span>':''}${ongoingBadge}${duoBadge} ${enrollmentState(c)?enrollmentTag(c):contractTag(c)}</strong><small>${dateBR(c.terms?.start_date)} a ${dateBR(c.terms?.end_date)} · ${money(c.terms?.total_amount)} · ${safe(lookup('teachers',c.terms?.teacher_id)?.name||'')}</small>${addendumNote}${cancelNote}</div><div class="cal-lesson-actions">${contractActionsMenu(c)}${canRenew?`<button class="table-action-btn primary" data-action="renew" data-id="${c.id}">${ico('restore',13)} <span>Rematricular</span></button>`:''}</div></div>`;
  }).join('')||'<p class="muted">Sem contratos.</p>';
@@ -2057,8 +2087,8 @@ function renewForm(id){
  const origSigner=String(original.signer_student_index||t.signer_student_index||1);
  const sched=s.current_schedule?.length?s.current_schedule:normalSchedule(t.lesson_schedule,t.weekly_days,t.lesson_time);
  const origSlots=Array.isArray(t.calendar_slot_ids)&&t.calendar_slot_ids.length?t.calendar_slot_ids:(Array.isArray(t.calendar_v6?.slot_ids)&&t.calendar_v6.slot_ids.length?t.calendar_v6.slot_ids:(s.calendar_slot_ids||[]));
- const noticeEnd=t.cancellation_effective_date||original.audit?.cancellation_notice?.effective_date||'';
- const prevEffectiveEnd=noticeEnd||t.end_date;
+ const schedCancelDate=scheduledCancellationDate(original);
+ const prevEffectiveEnd=schedCancelDate||t.end_date;
  const start=computeNextRenewalStartDate(prevEffectiveEnd,sched,origSlots);
  const nextFirstDue=computeNextRenewalDueDate(t.first_due_date,start);
  const nextSecondDue=plusMonth(nextFirstDue);
@@ -2067,8 +2097,8 @@ function renewForm(id){
  const initialKind=isOrigDuo?'dupla':(isMinor1?'menor':'individual');
  const otherStudents=db.students.filter(x=>x.id!==s.id);
  const excludeIds=[s.id,original.student2_id].filter(Boolean);
- const noticeBanner=noticeEnd?`<div class="notice" style="margin-bottom:12px"><strong>Contrato em aviso prévio:</strong> O término efetivo do aviso prévio é <b>${dateBR(noticeEnd)}</b>. O início sugerido para o novo ciclo foi calculado a partir dessa data (${dateBR(start)}).</div>`:'';
- showModal(`<h2>Rematrícula · ${safe(s.full_name)}${origPartner?` & ${safe(origPartner.full_name)}`:''}</h2><p class="modal-intro">Configure o novo ciclo da matrícula (individual ou dupla, pacote, personalizado ou recorrência). O PDF será preparado para assinatura física ou ativado como contrato preexistente.</p>${noticeBanner}<form id="renewForm" data-original="${id}" data-student="${s.id}" data-s1-minor="${isMinor1?'true':'false'}" data-kind="${initialKind}"><div class="form-grid">
+ const schedBanner=schedCancelDate?`<div class="notice" style="margin-bottom:12px"><strong>Cancelamento agendado:</strong> O último dia de aula da matrícula atual é <b>${dateBR(schedCancelDate)}</b>. O início sugerido para o novo ciclo foi calculado a partir dessa data (${dateBR(start)}).</div>`:'';
+ showModal(`<h2>Rematrícula · ${safe(s.full_name)}${origPartner?` & ${safe(origPartner.full_name)}`:''}</h2><p class="modal-intro">Configure o novo ciclo da matrícula (individual ou dupla, pacote, personalizado ou recorrência). O PDF será preparado para assinatura física ou ativado como contrato preexistente.</p>${schedBanner}<form id="renewForm" data-original="${id}" data-student="${s.id}" data-s1-minor="${isMinor1?'true':'false'}" data-kind="${initialKind}"><div class="form-grid">
  <label class="field"><span>Modalidade da aula</span><select name="enrollment_modality" id="manualModality"><option value="individual" ${!isOrigDuo?'selected':''}>Individual (1 aluno)</option><option value="dupla" ${isOrigDuo?'selected':''}>Dupla (2 alunos no mesmo horário)</option></select></label>
  <label class="field"><span>Formato do plano</span><select name="enrollment_mode" id="manualEnrollmentMode"><option value="package" ${currentMode==='package'?'selected':''}>Pacote cadastrado</option><option value="custom" ${currentMode==='custom'?'selected':''}>Pacote personalizado (saldo de aulas)</option><option value="recurrence" ${currentMode==='recurrence'?'selected':''}>Recorrência até o fim do contrato</option></select></label>
  <div id="duoPartnerContainer" class="wide form-grid" style="${isOrigDuo?'':'display:none;'}background:var(--bg-muted,rgba(255,255,255,0.03));border:1px solid var(--border-color,rgba(255,255,255,0.12));border-radius:10px;padding:14px;margin:4px 0">
@@ -2199,7 +2229,7 @@ function profileView(){const user=ui.user||{},name=user.user_metadata?.full_name
  else main=preferencesOverview(profileSections,'Selecione uma categoria ao lado para alterar seus dados, senha ou visualizar as escolas que administra.');
  return preferencesLayout('Conta pessoal','Configurações do perfil','Gerencie sua conta pessoal separadamente das escolas.',profileSections,section,main);
 }
-function schoolRemovalNotice(s){if(!s.deletion_requested_at)return '';const canRestore=s.deletion_due_at&&new Date(s.deletion_due_at)>new Date()&&!s.deletion_started_at;return `<section class="deletion-banner"><div>${ico('trash',20)}<div><b>Exclusão agendada</b><p>Esta escola está desativada. Você pode cancelar a exclusão até ${new Date(s.deletion_due_at).toLocaleString('pt-BR')}. Depois disso, os dados serão removidos pela rotina do servidor.</p></div></div>${canRestore?`<button class="btn light" data-action="restoreSchool" data-id="${safe(s.id)}">${ico('restore',15)} Restaurar escola</button>`:`<strong>Prazo encerrado · limpeza em andamento</strong>`}</section>`;}
+function schoolRemovalNotice(s){if(!s.deletion_requested_at)return '';const canRestore=s.deletion_due_at&&new Date(s.deletion_due_at)>new Date()&&!s.deletion_started_at;const restoreControl=!canRestore?`<strong>Prazo encerrado · limpeza em andamento</strong>`:(isSuperAdmin(s)?`<button class="btn light" data-action="restoreSchool" data-id="${safe(s.id)}">${ico('restore',15)} Restaurar escola</button>`:`<span class="small muted">Somente o Administrador Super (dono) da escola pode restaurar a escola.</span>`);return `<section class="deletion-banner"><div>${ico('trash',20)}<div><b>Exclusão agendada</b><p>Esta escola está desativada. A exclusão pode ser cancelada pelo Administrador Super até ${new Date(s.deletion_due_at).toLocaleString('pt-BR')}. Depois disso, os dados serão removidos pela rotina do servidor.</p></div></div>${restoreControl}</section>`;}
 function settingsView(){const s=currentSchool(),l=ui.schoolLicense,section=ui.page;const pending=!!s.deletion_requested_at;
  let main='';
  if(section==='settings-import')main=onboarding.view();
@@ -2267,7 +2297,7 @@ function settingsView(){const s=currentSchool(),l=ui.schoolLicense,section=ui.pa
  }
  else if(section==='settings-admin')main=settingsAdminsPanel(s,pending);
  else if(section==='settings-backup')main=preferencesPanel('Backup no Google Drive','Cada escola autoriza seu próprio Drive. Os PDFs finais e certificados são copiados após a assinatura.',`<div class="school-license-summary"><div><span>Conexão</span><b>${ui.driveConnection?.connected?'Drive conectado':'Não conectado'}</b></div><div><span>Último backup</span><b>${ui.driveConnection?.last_success_at?new Date(ui.driveConnection.last_success_at).toLocaleString('pt-BR'):'Ainda não realizado'}</b></div></div>${ui.driveConnection?.last_error?`<p class="notice">${safe(ui.driveConnection.last_error)}</p>`:''}<p class="form-note">O backup fica sob controle da conta Google autorizada por esta escola. Não inclua contas compartilhadas sem autorização. O Drive poderá ser desconectado aqui.</p><div class="form-footer">${ui.driveConnection?.connected?`<button class="btn light" data-action="driveConnect" ${pending?'disabled':''}>Trocar conta Google</button><button class="btn danger" data-action="driveDisconnect">Desconectar Drive</button>`:`<button class="btn" data-action="driveConnect" ${pending?'disabled':''}>Conectar Google Drive</button>`}</div>`,'school');
- else if(section==='settings-deletion')main=preferencesPanel('Exclusão da escola','Gerencie a exclusão programada com prazo de 30 dias.',`<div class="settings-danger-copy"><p>Ao solicitar a exclusão, o acesso operacional é interrompido. Você tem <b>30 dias para restaurar</b> a escola. Depois, o sistema poderá apagar permanentemente seus dados e arquivos.</p></div>${pending?(s.deletion_due_at&&new Date(s.deletion_due_at)>new Date()&&!s.deletion_started_at?`<button class="btn light" data-action="restoreSchool" data-id="${safe(s.id)}">${ico('restore',15)} Cancelar exclusão</button>`:'<p class="muted">Prazo para restauração encerrado.</p>'):`<button class="btn danger" data-action="deleteSchool" ${!canAdmin()||!isSuperAdmin(s)?'disabled':''}>${ico('trash',15)} Solicitar exclusão</button>`}`,'trash');
+ else if(section==='settings-deletion')main=preferencesPanel('Exclusão da escola','Gerencie a exclusão programada com prazo de 30 dias.',`<div class="settings-danger-copy"><p>Ao solicitar a exclusão, o acesso operacional é interrompido. O Administrador Super tem <b>30 dias para restaurar</b> a escola. Depois, o sistema poderá apagar permanentemente seus dados e arquivos.</p></div>${pending?(s.deletion_due_at&&new Date(s.deletion_due_at)>new Date()&&!s.deletion_started_at?(isSuperAdmin(s)?`<button class="btn light" data-action="restoreSchool" data-id="${safe(s.id)}">${ico('restore',15)} Cancelar exclusão</button>`:'<p class="muted">Somente o Administrador Super (dono) da escola pode restaurar a escola.</p>'):'<p class="muted">Prazo para restauração encerrado.</p>'):`<button class="btn danger" data-action="deleteSchool" ${!canAdmin()||!isSuperAdmin(s)?'disabled':''}>${ico('trash',15)} Solicitar exclusão</button>`}`,'trash');
  else main=`<div class="settings-hero"><span class="school-hero-icon">${ico('school',20)}</span><div><div class="eyebrow">Escola selecionada</div><h2>${safe(s.name)}</h2><div class="settings-hero-meta">${fullSchoolStatus(s)}<span>Validade: ${safe(licenseExpiration(l))}</span></div></div></div>${preferencesOverview(schoolSections,'Selecione uma categoria para gerenciar a instituição, a licença, os administradores ou a exclusão da escola.')}`;
  const notice=pending?schoolRemovalNotice(s):'';
  return `${notice}${preferencesLayout('Escola','Configurações da escola',`Administração de ${safe(s.name||'sua unidade')} organizada por categorias.`,schoolSections,section,main)}`;
@@ -2398,7 +2428,7 @@ function platformSchoolDetail(id){
   <div class="detail-item"><span>Equipe docente</span><strong>${limits.crmOnly?'Somente CRM':`${limits.maxTeachers} professores`}</strong></div>
  </div>
  <p class="form-note" style="margin-top:14px">Contato: ${safe(s.contact_email||'Não informado')} · ${safe(s.contact_phone||'Sem telefone')}<br>Endereço: ${safe(s.address||'Não informado')}</p>
- ${s.deletion_requested_at?`<p class="notice">Exclusão agendada para ${new Date(s.deletion_due_at).toLocaleString('pt-BR')}.</p><button class="btn light" data-action="restoreSchool" data-id="${safe(s.id)}">Restaurar escola</button>`:''}
+ ${s.deletion_requested_at?`<p class="notice">Exclusão agendada para ${new Date(s.deletion_due_at).toLocaleString('pt-BR')}.</p>${isSuperAdmin(s)?`<button class="btn light" data-action="restoreSchool" data-id="${safe(s.id)}">Restaurar escola</button>`:''}`:''}
  <div class="form-footer">
   <button class="btn light" data-action="platformTransfer" data-id="${safe(id)}">Trocar administrador</button>
   <button class="btn light" data-action="manageLicense" data-id="${safe(id)}">Gerenciar licença & plano</button>
@@ -3425,9 +3455,16 @@ function syncContractExtraFields(f){
 }
 function renderContractExtra(){
  const f=$('#contractForm')||$('#renewForm')||$('#manualEnrollmentForm');if(!f)return;
+ const isOngoing=f.id==='manualEnrollmentForm'&&(f.querySelector('input[name="enrollment_origin"]:checked')?.value==='ongoing'||f.elements.enrollment_origin?.value==='ongoing');
+ if(isOngoing){$('#contractExtraFields').innerHTML='';return;}
  const value=f.elements.type_option?.value||'';
  if(value==='preexisting'){
   $('#contractExtraFields').innerHTML='<div class="notice" style="margin-top:14px"><p><strong>Contrato preexistente:</strong> O aluno já possui contrato anterior ou físico firmado com a escola. A matrícula será ativada imediatamente e as aulas agendadas sem necessidade de modelo DOCX ou assinatura eletrônica.</p></div>';
+  return;
+ }
+ const kind=f.dataset.kind||(f.elements.class_type?.value==='dupla'||f.elements.enrollment_modality?.value==='dupla'?'dupla':'individual');
+ if(!hasValidContractModels(kind)){
+  $('#contractExtraFields').innerHTML='<div class="notice" style="margin-top:14px"><p><strong>Nenhum modelo de contrato cadastrado para esta modalidade.</strong> Cadastre um modelo de contrato em Serviços e contratos &gt; Modelos de contratos (ou selecione <b>Contrato preexistente</b>).</p></div>';
   return;
  }
  const id=value.startsWith('custom:')?value.slice(7):null,ct=lookup('contract_types',id);
@@ -3703,20 +3740,58 @@ function closeEnrollmentModal(id){
  const c=lookup('contracts',id);if(!c)throw new Error('Contrato não encontrado.');
  const s=lookup('students',c.student_id),s2=c.student2_id?lookup('students',c.student2_id):null;
  const studentLabel=c.kind==='dupla'?`${s?.full_name||'Aluno 1'} & ${s2?.full_name||'Aluno 2'}`:(s?.full_name||'Aluno');
- const noticeDefaultDate=addDays(today(),30);
- showModal(`<div class="eyebrow">Gestão contratual</div><h2>Encerrar matrícula · ${safe(studentLabel)}</h2><p class="modal-intro">Escolha se o encerramento é imediato ou com aviso prévio (mantendo as aulas agendadas até a data final escolhida). O histórico de aulas já realizadas é sempre preservado.</p><form id="closeEnrollmentForm" data-id="${safe(c.id)}"><div class="form-grid">
- <label class="field wide"><span>Modalidade de encerramento</span><select name="close_mode" id="closeEnrollmentMode"><option value="immediate">Encerrar imediatamente na data escolhida (cancela aulas posteriores)</option><option value="notice">Cancelamento com aviso prévio (mantém matrícula ativa e aulas até a data final)</option></select></label>
- ${input('Data efetiva do encerramento','closed_date',today(),'date')}
- <div class="wide">${input('Motivo do encerramento / cancelamento (opcional)','reason',c.terms?.cancellation_reason||'','text',false)}</div>
- </div><div class="notice" id="closeEnrollmentHint" style="margin-top:12px">As aulas agendadas após a data efetiva serão canceladas e o horário do professor ficará livre a partir dessa data.</div><div class="form-footer"><button type="button" class="btn ghost" data-action="close">Voltar</button><button class="btn danger" type="submit">Confirmar encerramento</button></div></form>`);
- const modeSel=document.getElementById('closeEnrollmentMode');
+ const enr=enrollmentForContract(c);
+ const existingReason=enr?.closure_reason||c.closure_reason||c.terms?.cancellation_reason||'';
+ const todayIso=today();
+ showModal(`<div class="eyebrow">Gestão de matrículas</div><h2>Encerrar matrícula · ${safe(studentLabel)}</h2><p class="modal-intro">Escolha o tipo de encerramento e informe o último dia de aula. Em cancelamento com data futura, o sistema agenda o encerramento e libera o horário automaticamente quando a data passar. O histórico de aulas já realizadas é sempre preservado.</p><form id="closeEnrollmentForm" data-id="${safe(c.id)}"><div class="form-grid">
+ <label class="field wide"><span>Tipo de encerramento</span><select name="closure_type" id="closeEnrollmentType"><option value="cancelled">Cancelamento</option><option value="term_end">Término do contrato (encerramento natural)</option></select></label>
+ ${input('Último dia de aula','closed_date',todayIso,'date')}
+ <div class="wide">${input('Motivo / observação (opcional)','reason',existingReason,'text',false)}</div>
+ </div><div class="notice" id="closeEnrollmentHint" style="margin-top:12px"></div><div class="form-footer"><button type="button" class="btn ghost" data-action="close">Voltar</button><button class="btn danger" type="submit" id="closeEnrollmentSubmit">Confirmar encerramento</button></div></form>`);
+ const typeSel=document.getElementById('closeEnrollmentType');
  const dateInp=document.querySelector('#closeEnrollmentForm input[name="closed_date"]');
  const hintEl=document.getElementById('closeEnrollmentHint');
- modeSel?.addEventListener('change',e=>{
-  const isNotice=e.target.value==='notice';
-  if(dateInp&&isNotice&&dateInp.value<=today())dateInp.value=noticeDefaultDate;
-  if(hintEl)hintEl.textContent=isNotice?'A matrícula permanecerá ativa com etiqueta "Aviso prévio" e todas as aulas continuarão na agenda até a data final informada. As aulas posteriores serão canceladas.':'As aulas agendadas após a data efetiva serão canceladas e o horário do professor ficará livre a partir dessa data.';
- });
+ const btnEl=document.getElementById('closeEnrollmentSubmit');
+ const updateCloseHint=()=>{
+  const t=typeSel?.value||'cancelled';
+  if(dateInp){
+   if(t==='term_end'){
+    dateInp.max=todayIso;
+    if(dateInp.value&&dateInp.value>todayIso)dateInp.value=todayIso;
+   }else{
+    dateInp.removeAttribute('max');
+   }
+  }
+  const dt=dateInp?.value||todayIso;
+  if(t==='term_end'){
+   if(hintEl)hintEl.textContent='A matrícula será encerrada por término na data informada. O horário semanal do aluno será mantido (para eventuais aulas a recuperar).';
+   if(btnEl)btnEl.textContent='Confirmar encerramento por término';
+  }else if(dt>todayIso){
+   if(hintEl)hintEl.textContent=`Cancelamento agendado para ${dateBR(dt)}: a matrícula e o horário do aluno continuam ativos até essa data. As aulas após ${dateBR(dt)} serão canceladas agora e, quando a data passar, a matrícula virará Cancelada e o horário será liberado automaticamente.`;
+   if(btnEl)btnEl.textContent='Agendar cancelamento';
+  }else{
+   if(hintEl)hintEl.textContent=`Cancelamento imediato: a matrícula será cancelada agora, as aulas após ${dateBR(dt)} serão canceladas e o horário semanal do aluno será liberado.`;
+   if(btnEl)btnEl.textContent='Confirmar cancelamento';
+  }
+ };
+ typeSel?.addEventListener('change',updateCloseHint);
+ dateInp?.addEventListener('input',updateCloseHint);
+ dateInp?.addEventListener('change',updateCloseHint);
+ updateCloseHint();
+}
+
+function manageScheduledCancellationModal(id){
+ const c=lookup('contracts',id);if(!c)throw new Error('Contrato não encontrado.');
+ const enr=enrollmentForContract(c);
+ const schedDate=scheduledCancellationDate(c);
+ if(!schedDate)throw new Error('Esta matrícula não possui cancelamento agendado ativo.');
+ const s=lookup('students',c.student_id),s2=c.student2_id?lookup('students',c.student2_id):null;
+ const studentLabel=c.kind==='dupla'?`${s?.full_name||'Aluno 1'} & ${s2?.full_name||'Aluno 2'}`:(s?.full_name||'Aluno');
+ const minFuture=addDays(today(),1);
+ const targetId=enr?.id||c.enrollment_id||c.id;
+ showModal(`<div class="eyebrow">Cancelamento agendado</div><h2>Alterar ou desfazer cancelamento · ${safe(studentLabel)}</h2><p class="modal-intro">O cancelamento desta matrícula está agendado com último dia de aula em <strong>${dateBR(schedDate)}</strong>. Você pode alterar a data futura ou desfazer o cancelamento agendado.</p><form id="updateScheduledCancellationForm" data-enrollment="${safe(targetId)}" data-contract="${safe(c.id)}"><div class="form-grid">
+ <label class="field wide"><span>Nova data (último dia de aula)</span><input name="new_date" type="date" min="${safe(minFuture)}" value="${safe(schedDate)}" required></label>
+ </div><div class="notice" style="margin-top:12px">Se você adiar a data ou desfazer o cancelamento agendado, as aulas canceladas por ele serão restauradas nos horários originais (ou enviadas para <b>A reagendar</b> caso o horário já tenha sido ocupado). Para encerrar hoje ou em data passada, use <b>Encerrar matrícula</b>.</div><div class="form-footer" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn ghost" data-action="close">Voltar</button><button type="button" class="btn light" data-action="undoScheduledCancellation" data-id="${safe(targetId)}">Desfazer cancelamento agendado</button></div><button class="btn" type="submit">Salvar nova data</button></div></form>`);
 }
 
 function contractAddendumModal(id){
@@ -4056,8 +4131,8 @@ async function downloadDocx(id){const c=lookup('contracts',id);if(!c)throw new E
  }else{
   s=s||lookup('students',c.student_id)||{};
  }
- if(c.terms?.template_storage_path){const {data,error}=await sb.storage.from('campanella-contratos').download(c.terms.template_storage_path);if(error)throw error;blob=data;}
- else{const response=await fetch(TEMPLATES[c.kind].docx);if(!response.ok)throw new Error('Arquivo Word não encontrado.');blob=await response.blob();}
+ if(!c.terms?.template_storage_path){throw new Error('Este contrato não tem modelo DOCX vinculado. Cadastre um modelo de contrato em Serviços e contratos > Modelos de contratos.');}
+ const {data,error}=await sb.storage.from('campanella-contratos').download(c.terms.template_storage_path);if(error)throw error;blob=data;
  const z=new window.PizZip(await blob.arrayBuffer()),vals=valuesFor(c,s);
  const doc=new window.docxtemplater(z,{delimiters:{start:'<<',end:'>>'},paragraphLoop:true,linebreaks:true,nullGetter:()=>'',parser:tag=>({get:scope=>tag==='assinatura/contratado'?(EXTERNAL_SIGNATURE_ENABLED?'__CAMPANELLA_OWNER_POSITION__':'_______________________________________'):tag==='assinatura/contratante'?(EXTERNAL_SIGNATURE_ENABLED?'Assinatura digital registrada no comprovante eletrônico':'_______________________________________'):scope[tag.split('/')[0]]??''})});
  doc.render(vals);const signed=EXTERNAL_SIGNATURE_ENABLED?await embedOwnerSignature(doc.toBlob(),c.owner_signature_png,c.owner_name):doc.toBlob();const a=document.createElement('a'),url=URL.createObjectURL(signed);a.href=url;a.download=`Contrato-${c.id.slice(0,8)}.docx`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -4095,7 +4170,7 @@ document.addEventListener('click',async e=>{
  if(action==='platformSchoolDetail'){if(!ui.isPlatformAdmin)throw new Error('Acesso negado');return platformSchoolDetail(id);}
  if(action==='issueRenewal'){if(!ui.isPlatformAdmin)throw new Error('Acesso negado');return schoolRenewalForm(id);}
  if(action==='deleteSchool'){if(!canAdmin())throw new Error('Acesso restrito');return showModal(`<div class="eyebrow">Zona de perigo</div><h2>Excluir ${safe(currentSchool().name)}?</h2><p class="modal-intro">Os cadastros serão bloqueados imediatamente. Você poderá restaurar a escola durante 30 dias; após isso, a exclusão definitiva eliminará os registros e os arquivos da unidade.</p><form id="deleteSchoolForm"><label class="field"><span>Digite exatamente: <strong>${safe(currentSchool().name)}</strong></span><input name="confirm_name" required autocomplete="off"></label><div class="form-footer"><button class="btn ghost" type="button" data-action="close">Cancelar</button><button class="btn danger" type="submit">Agendar exclusão</button></div></form>`);}
- if(action==='restoreSchool'){const schoolId=id||ui.schoolId;if(!await window.campanellaConfirm('Cancelar a exclusão e restaurar esta escola?'))return;const {error}=await sb.rpc('cancel_school_deletion',{p_school:schoolId});if(error)throw error;await loadSchools(ui.schoolId);if(ui.isPlatformAdmin)await loadPlatformData();toast('Exclusão cancelada.');return ui.schoolId?await refresh():render();}
+ if(action==='restoreSchool'){const schoolId=id||ui.schoolId;const targetSchool=ui.schools.find(x=>x.id===schoolId)||ui.platformSchools.find(x=>x.id===schoolId)||currentSchool();if(!isSuperAdmin(targetSchool))throw new Error('Somente o Administrador Super (dono) da escola pode restaurar a escola.');if(!await window.campanellaConfirm('Cancelar a exclusão e restaurar esta escola?'))return;const {error}=await sb.rpc('cancel_school_deletion',{p_school:schoolId});if(error)throw error;await loadSchools(ui.schoolId);if(ui.isPlatformAdmin)await loadPlatformData();toast('Exclusão cancelada.');return ui.schoolId?await refresh():render();}
  if(action==='issueLicense'){if(!ui.isPlatformAdmin)throw new Error('Acesso negado');return licenseCreateForm(plan||'essencial');}
  if(action==='manageLicense'){if(!ui.isPlatformAdmin)throw new Error('Acesso negado');return licenseManageForm(id);}
  if(action==='platformTransfer'){if(!ui.isPlatformAdmin)throw new Error('Acesso negado');return platformTransferForm(id);}
@@ -4149,6 +4224,19 @@ document.addEventListener('click',async e=>{
  }
  if(action==='exportStudentsCSV'){exportStudentsCSV();return;}
  if(action==='closeEnrollment'){return closeEnrollmentModal(id);}
+ if(action==='manageScheduledCancellation'){return manageScheduledCancellationModal(id);}
+ if(action==='undoScheduledCancellation'){
+  if(!await window.campanellaConfirm('Desfazer o cancelamento agendado desta matrícula e restaurar as aulas canceladas por ele?','Desfazer cancelamento agendado','Desfazer'))return;
+  const {data:res,error}=await sb.rpc('update_scheduled_cancellation',{p_enrollment_id:id,p_new_date:null});
+  if(error)throw error;
+  closeModal();await refresh();
+  const rest=Number(res?.restored_lessons||0),pend=Number(res?.needs_reschedule_lessons||0);
+  const parts=[];
+  if(rest>0)parts.push(`${rest} aula(s) restaurada(s) no horário original`);
+  if(pend>0)parts.push(`${pend} aula(s) enviada(s) para A reagendar`);
+  toast(`Cancelamento agendado desfeito.${parts.length?' '+parts.join(' · ')+'.':''}`);
+  return;
+ }
  if(action==='contractAddendum'){return contractAddendumModal(id);}
  if(action==='removeEnrollment'){
   if(!canAdmin())throw new Error('Apenas administradores podem excluir matrículas.');
@@ -4644,15 +4732,42 @@ document.addEventListener('submit',async event=>{
  if(f.id==='externalInterviewForm'){await externalSave(f);return;}
  if(f.id==='profileForm'){const name=f.elements.full_name.value.trim();if(name.length<2||name.length>120)throw new Error('Informe um nome válido.');if(ui.role==='teacher')await calendar.updateTeacherProfile(name);const {data,error}=await sb.auth.updateUser({data:{full_name:name}});if(error)throw error;ui.user=data.user;toast('Perfil atualizado.');return render();}
  if(f.id==='profilePasswordForm'){const pwd=f.elements.password.value;if(pwd.length<8||pwd!==f.elements.password_confirm.value)throw new Error('A senha precisa ter pelo menos 8 caracteres e a confirmação deve coincidir.');const {data,error}=await sb.auth.updateUser({password:pwd});if(error)throw error;if(data?.user)ui.user=data.user;f.reset();toast('Senha atualizada.');return;}
- if(f.id==='schoolDetailsForm'){const d=formData(f);const {error}=await sb.rpc('update_school_details',{p_school:ui.schoolId,p_name:d.name,p_email:d.contact_email||'',p_phone:d.contact_phone||'',p_address:d.address||'',p_cnpj:d.cnpj||''});if(error){await sb.from('schools').update({name:d.name.trim(),contact_email:d.contact_email||null,contact_phone:d.contact_phone||null,address:d.address||null,cnpj:d.cnpj||null}).eq('id',ui.schoolId);}await loadSchools(ui.schoolId);toast('Informações da escola atualizadas.');return render();}
+ if(f.id==='schoolDetailsForm'){const d=formData(f);const {error}=await sb.rpc('update_school_details',{p_school:ui.schoolId,p_name:d.name,p_email:d.contact_email||'',p_phone:d.contact_phone||'',p_address:d.address||'',p_cnpj:d.cnpj||''});if(error)throw error;await loadSchools(ui.schoolId);toast('Informações da escola atualizadas.');return render();}
  if(f.id==='closeEnrollmentForm'){
   const id=f.dataset.id,d=formData(f);
-  const isNotice=d.close_mode==='notice';
+  const closureType=d.closure_type==='term_end'?'term_end':'cancelled';
   const effDate=d.closed_date||today();
-  const {error}=await sb.rpc('close_enrollment',{p_contract_id:id,p_reason:d.reason?.trim()||'manual',p_closed_date:effDate,p_keep_until_date:isNotice});
+  if(closureType==='term_end'&&effDate>today())throw new Error('Encerramento por término só pode ser registrado para hoje ou data passada.');
+  const {data:res,error}=await sb.rpc('close_enrollment',{p_contract_id:id,p_closure_type:closureType,p_closed_date:effDate,p_reason:d.reason?.trim()||null});
   if(error)throw error;
   closeModal();await refresh();
-  toast(isNotice?`Aviso prévio registrado: matrícula e aulas mantidas até ${dateBR(effDate)}.`:`Matrícula encerrada com data efetiva ${dateBR(effDate)}.`);
+  if(res?.status==='scheduled_cancellation'){
+   toast(`Cancelamento agendado para ${dateBR(effDate)}. A matrícula e o horário continuam ativos até essa data.`);
+  }else if(closureType==='term_end'){
+   toast(`Matrícula encerrada por término (${dateBR(effDate)}).`);
+  }else{
+   toast(`Matrícula cancelada (${dateBR(effDate)}).`);
+  }
+  return;
+ }
+ if(f.id==='updateScheduledCancellationForm'){
+  const enrId=f.dataset.enrollment,d=formData(f);
+  const newDate=d.new_date;
+  if(!newDate)throw new Error('Informe a nova data do cancelamento agendado.');
+  const {data:res,error}=await sb.rpc('update_scheduled_cancellation',{p_enrollment_id:enrId,p_new_date:newDate});
+  if(error)throw error;
+  closeModal();await refresh();
+  if(res?.action==='extended'){
+   const rest=Number(res?.restored_lessons||0),pend=Number(res?.needs_reschedule_lessons||0);
+   const parts=[];
+   if(rest>0)parts.push(`${rest} aula(s) restaurada(s)`);
+   if(pend>0)parts.push(`${pend} aula(s) em A reagendar`);
+   toast(`Cancelamento agendado alterado para ${dateBR(newDate)}.${parts.length?' '+parts.join(' · ')+'.':''}`);
+  }else if(res?.action==='shortened'){
+   toast(`Cancelamento agendado antecipado para ${dateBR(newDate)}. ${Number(res?.cancelled_lessons||0)} aula(s) cancelada(s).`);
+  }else{
+   toast(`Cancelamento agendado mantido para ${dateBR(newDate)}.`);
+  }
   return;
  }
  if(f.id==='contractAddendumForm'){
