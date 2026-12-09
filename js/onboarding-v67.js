@@ -1,6 +1,6 @@
 // Campanella V6.10 - assistente acessivel, hierarquia de instrucoes e rolagem por etapa.
 // Importacoes sempre limitadas a uma unica escola. Confirmacoes e gravacoes no Supabase.
-import {parseCSV,isoDate} from './csv.js?v=8.9.10';
+import {parseCSV,isoDate} from './csv.js?v=8.10.0';
 
 const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
 const digits=v=>String(v||'').replace(/\D/g,'');
@@ -384,7 +384,9 @@ export function createOnboarding({db,ui,sb,calendar,canAdmin,render,refresh,safe
    const balanceOrigin=rawOrigin.includes('estim')?'calendar_estimate':(remainingLessons!=null?'manual':'calendar_estimate');
    const nextDue=r.proximo_vencimento?isoDateFor(r.proximo_vencimento):null;
    if(nextDue&&(!/^\d{4}-\d\d-\d\d$/.test(nextDue)||nextDue==='INVALID_DATE'))throw Error('Data do próximo vencimento inválida');
-   row.payload={linha:r.line,aluno_id:s.id,professor_id:t.id,pacote_id:p.id,modelo_id:model?.id||null,contrato_preexistente:isPreexisting,modo:isOngoing?'ongoing':(isRecurrence?'recorrencia':'package'),tipo:isOngoing?'em_andamento':'nova',agendar_aulas_a_partir_de:cutoverDate,aulas_contratadas:contractedLessons,aulas_restantes:remainingLessons,origem_saldo:balanceOrigin,aulas_realizadas_antes:doneBefore,destino_excedentes:r.destino_excedentes||null,prazo_reposicao_dias:null,observacoes_implantacao:r.observacoes_implantacao||null,parcelas_restantes:r.parcelas_restantes?Number(r.parcelas_restantes):null,proximo_vencimento:nextDue,data_termino:rawEnd||null,horarios_ids:slots.map(s=>s.id),data_inicio:start,curso:r.curso||'Inglês',valor_total:amount??p.default_total,valor_total_extenso:amountWords(amount??p.default_total),parcelas:installments,primeiro_vencimento:due,forma_pagamento:r.forma_pagamento||'A combinar'};
+   const rawOv=normalize(r.destino_excedentes||'');
+   const ovPolicy=(rawOv==='schedule_after_end'||(rawOv.includes('apos')&&rawOv.includes('termino')))?'schedule_after_end':'to_reschedule';
+   row.payload={linha:r.line,aluno_id:s.id,professor_id:t.id,pacote_id:p.id,modelo_id:model?.id||null,contrato_preexistente:isPreexisting,modo:isOngoing?'ongoing':(isRecurrence?'recorrencia':'package'),tipo:isOngoing?'em_andamento':'nova',agendar_aulas_a_partir_de:cutoverDate,aulas_contratadas:contractedLessons,aulas_restantes:remainingLessons,origem_saldo:balanceOrigin,aulas_realizadas_antes:doneBefore,destino_excedentes:isOngoing?ovPolicy:null,prazo_reposicao_dias:null,observacoes_implantacao:r.observacoes_implantacao||null,parcelas_restantes:r.parcelas_restantes?Number(r.parcelas_restantes):null,proximo_vencimento:nextDue,data_termino:rawEnd||null,horarios_ids:slots.map(s=>s.id),data_inicio:start,curso:r.curso||'Inglês',valor_total:amount??p.default_total,valor_total_extenso:amountWords(amount??p.default_total),parcelas:installments,primeiro_vencimento:due,forma_pagamento:r.forma_pagamento||'A combinar'};
   }catch(error){row.error=error?.message||String(error);}
   return row;
  }
@@ -427,7 +429,9 @@ export function createOnboarding({db,ui,sb,calendar,canAdmin,render,refresh,safe
    const balanceOrigin=rawOrigin.includes('estim')?'calendar_estimate':(remainingLessons!=null?'manual':'calendar_estimate');
    const nextDue=r.proximo_vencimento?isoDateFor(r.proximo_vencimento):null;
    if(nextDue&&(!/^\d{4}-\d\d-\d\d$/.test(nextDue)||nextDue==='INVALID_DATE'))throw Error('Data do próximo vencimento inválida');
-   row.payload={linha:r.line,aluno_1_id:s1.id,aluno_1_nome:s1.full_name,aluno_2_id:s2.id,aluno_2_nome:s2.full_name,professor_id:t.id,pacote_id:p.id,modelo_id:model?.id||null,contrato_preexistente:isPreexisting,modo:isOngoing?'ongoing':(isRecurrence?'recorrencia':'package'),tipo:isOngoing?'em_andamento':'nova',agendar_aulas_a_partir_de:cutoverDate,aulas_contratadas:contractedLessons,aulas_restantes:remainingLessons,origem_saldo:balanceOrigin,aulas_realizadas_antes:doneBefore,destino_excedentes:r.destino_excedentes||null,prazo_reposicao_dias:null,observacoes_implantacao:r.observacoes_implantacao||null,parcelas_restantes:r.parcelas_restantes?Number(r.parcelas_restantes):null,proximo_vencimento:nextDue,data_termino:rawEnd||null,horarios_ids:slots.map(s=>s.id),data_inicio:start,curso:r.curso||'Inglês',valor_total:amount??p.default_total,valor_total_extenso:amountWords(amount??p.default_total),parcelas:installments,primeiro_vencimento:due,forma_pagamento:r.forma_pagamento||'A combinar',quem_assina:signerIdx===2?2:1,encerrar_anteriores:closePrior};
+   const rawOv=normalize(r.destino_excedentes||'');
+   const ovPolicy=(rawOv==='schedule_after_end'||(rawOv.includes('apos')&&rawOv.includes('termino')))?'schedule_after_end':'to_reschedule';
+   row.payload={linha:r.line,aluno_1_id:s1.id,aluno_1_nome:s1.full_name,aluno_2_id:s2.id,aluno_2_nome:s2.full_name,professor_id:t.id,pacote_id:p.id,modelo_id:model?.id||null,contrato_preexistente:isPreexisting,modo:isOngoing?'ongoing':(isRecurrence?'recorrencia':'package'),tipo:isOngoing?'em_andamento':'nova',agendar_aulas_a_partir_de:cutoverDate,aulas_contratadas:contractedLessons,aulas_restantes:remainingLessons,origem_saldo:balanceOrigin,aulas_realizadas_antes:doneBefore,destino_excedentes:isOngoing?ovPolicy:null,prazo_reposicao_dias:null,observacoes_implantacao:r.observacoes_implantacao||null,parcelas_restantes:r.parcelas_restantes?Number(r.parcelas_restantes):null,proximo_vencimento:nextDue,data_termino:rawEnd||null,horarios_ids:slots.map(s=>s.id),data_inicio:start,curso:r.curso||'Inglês',valor_total:amount??p.default_total,valor_total_extenso:amountWords(amount??p.default_total),parcelas:installments,primeiro_vencimento:due,forma_pagamento:r.forma_pagamento||'A combinar',quem_assina:signerIdx===2?2:1,encerrar_anteriores:closePrior};
   }catch(error){row.error=error?.message||String(error);}
   return row;
  }
@@ -601,7 +605,7 @@ export function createOnboarding({db,ui,sb,calendar,canAdmin,render,refresh,safe
     tipo:'em_andamento',professor:db.teachers.find(t=>t.active)?.name||'',pacote:db.packages.find(p=>p.active&&p.kind!=='dupla')?.name||'',
     horarios:'',data_inicio:'2026-01-10',data_termino:'2026-12-20',agendar_aulas_a_partir_de:cutover,
     aulas_contratadas:'40',aulas_restantes:'18',origem_saldo:'manual',aulas_realizadas_antes:'22',
-    destino_excedentes:'expire',
+    destino_excedentes:'to_reschedule',
     curso:'Inglês',valor_total:'3600.00',parcelas:'12',primeiro_vencimento:'2026-01-10',
     parcelas_restantes:'5',proximo_vencimento:cutover,forma_pagamento:'Boleto',modelo:'preexistente',
     observacoes_implantacao:'Migração da escola antiga'
@@ -618,7 +622,7 @@ export function createOnboarding({db,ui,sb,calendar,canAdmin,render,refresh,safe
     tipo:'em_andamento',professor:db.teachers.find(t=>t.active)?.name||'',pacote:db.packages.find(p=>p.active&&p.kind==='dupla')?.name||'',
     horarios:'',data_inicio:'2026-01-10',data_termino:'2026-12-20',agendar_aulas_a_partir_de:cutover,
     aulas_contratadas:'40',aulas_restantes:'18',origem_saldo:'manual',aulas_realizadas_antes:'22',
-    destino_excedentes:'expire',
+    destino_excedentes:'to_reschedule',
     curso:'Inglês',valor_total:'4800.00',parcelas:'12',primeiro_vencimento:'2026-01-10',
     parcelas_restantes:'5',proximo_vencimento:cutover,forma_pagamento:'Boleto',modelo:'preexistente',
     quem_assina:'1',encerrar_anteriores:'sim',observacoes_implantacao:'Migração da escola antiga'

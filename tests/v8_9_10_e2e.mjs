@@ -125,7 +125,7 @@ function createBackendState() {
       ],
       contracts: [
         {
-          id: C_D102, school_id: SCHOOL_ID, student_id: S_D102, kind: 'individual', status: 'signed', enrollment_origin: 'new',
+          id: C_D102, school_id: SCHOOL_ID, enrollment_id: 'e1020000-1111-4111-8111-111111111811', student_id: S_D102, kind: 'individual', status: 'signed', enrollment_origin: 'new',
           terms: {
             teacher_id: T1, teacher_name: 'TESTE DEV Prof Ana', course: 'Inglês', package_id: PKG_ANU_40, package_name: 'TESTE DEV Anual 40 1x',
             enrollment_mode: 'package', start_date: '2027-01-11', end_date: '2027-12-06', lessons_count: 40, weekly_frequency: 1,
@@ -135,7 +135,7 @@ function createBackendState() {
           created_at: '2026-11-01T10:00:00Z'
         },
         {
-          id: C_D106, school_id: SCHOOL_ID, student_id: S_D106, kind: 'individual', status: 'signed', enrollment_origin: 'new',
+          id: C_D106, school_id: SCHOOL_ID, enrollment_id: 'e1060000-1111-4111-8111-111111111812', student_id: S_D106, kind: 'individual', status: 'signed', enrollment_origin: 'new',
           terms: {
             teacher_id: T1, teacher_name: 'TESTE DEV Prof Ana', course: 'Inglês', package_id: PKG_ANU_40, package_name: 'TESTE DEV Anual 40 1x',
             enrollment_mode: 'package', start_date: '2027-01-11', end_date: '2027-12-06', lessons_count: 40, weekly_frequency: 1,
@@ -319,8 +319,8 @@ async function handleMockRPC(st, fn, args) {
     }
     return { updated, pending, mode: isTemp ? 'temporary' : 'permanent', from_date: fromDate, until_date: untilDate };
   }
-  if (fn === 'delete_contract_cascade') {
-    const idx = st.tables.contracts.findIndex(c => c.id === args.p_contract_id);
+  if (fn === 'delete_contract_cascade' || fn === 'delete_enrollment_cascade') {
+    const idx = st.tables.contracts.findIndex(c => c.id === args.p_contract_id || c.enrollment_id === args.p_enrollment_id);
     if (idx < 0) return false;
     const c = st.tables.contracts[idx];
     st.tables.contracts.splice(idx, 1);
@@ -777,7 +777,7 @@ async function run() {
     await clickEl('[data-page="directory"]');
     await clickEl(`[data-action="studentDetail"][data-id="${S_D106}"]`);
     await clickEl('[data-action="calProfileMainTab"][data-tab="contratos"]');
-    await clickEl(`[data-action="removeContract"][data-id="${C_D106}"]`);
+    await clickEl(`[data-action="removeEnrollment"][data-id="${C_D106}"]`);
     await sleep(300);
     await page.evaluate(() => {
       const ok = [...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.trim() === 'Excluir');

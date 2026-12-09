@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.10';
-import {createCalendarV9} from './calendar-v9.js?v=8.9.10';
-import {createClassReport} from './class-report.js?v=8.9.10';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.9.10';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.0';
+import {createCalendarV9} from './calendar-v9.js?v=8.10.0';
+import {createClassReport} from './class-report.js?v=8.10.0';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.10.0';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -409,8 +409,9 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   return v9?v9.view():'';
  }
  function renderCalendar(){if(teacherMode()){document.getElementById('app').innerHTML=teacherShell();document.getElementById('pageContent').innerHTML=teacherPageView();}else{render();}}
- async function reload(){if(v9&&typeof v9.invalidateCaches==='function')v9.invalidateCaches();if(!teacherMode())await refresh();await load();if(state.page==='blocks'||state.customBlocksList)await loadHistoricalBlocks();if(state.studentId&&state.studentProfile){await openStudent(state.studentId,false);}renderCalendar();}
- async function reloadCalendarOnly(){if(v9&&typeof v9.invalidateCaches==='function')v9.invalidateCaches();await load();if(state.page==='blocks'||state.customBlocksList)await loadHistoricalBlocks();if(state.studentId&&state.studentProfile){await openStudent(state.studentId,false);}renderCalendar();}
+ function invalidateCaches(){if(v9&&typeof v9.invalidateCaches==='function')v9.invalidateCaches();}
+ async function reload(){invalidateCaches();if(!teacherMode())await refresh();await load();if(state.page==='blocks'||state.customBlocksList)await loadHistoricalBlocks();const activeSid=(teacherMode()?(state.page==='student-profile'?state.studentId:null):(ui.page==='student-profile'?ui.studentId:null))||(v9&&v9.getState?v9.getState().studentId:null);if(activeSid){await openStudent(activeSid,false,{force:true}).catch(()=>{});}renderCalendar();}
+ async function reloadCalendarOnly(){invalidateCaches();await load();if(state.page==='blocks'||state.customBlocksList)await loadHistoricalBlocks();const activeSid=(teacherMode()?(state.page==='student-profile'?state.studentId:null):(ui.page==='student-profile'?ui.studentId:null))||(v9&&v9.getState?v9.getState().studentId:null);if(activeSid){await openStudent(activeSid,false,{force:true}).catch(()=>{});}renderCalendar();}
 
  function getFormPicker(teacherId,startDate,includeManualEnd=false,selectedIds=[],compact=false,excludeStudentIds=[]){
   if(!teacherId)return `<div class="cal-enrollment" data-teacher=""><p class="muted">Selecione o professor responsável.</p></div>`;
@@ -1146,10 +1147,14 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    state.studentProfile=profile;
    state.studentReports=Array.isArray(reports)?reports:[];
    state.studentProfileError=null;
-   // D82: pré-carregar resumos anuais de todos os anos cobertos pelos contratos e aulas do aluno
+   // D82/D107: pré-carregar resumos anuais de todos os anos cobertos pelos contratos e aulas do aluno
    if(v9&&v9.ensureStudentYearsLoaded){
-    await v9.ensureStudentYearsLoaded(profile).catch(()=>{});
+    await v9.ensureStudentYearsLoaded(profile,Boolean(opts?.force)).catch(()=>{});
     if(req!==state.openStudentSeq)return null;
+   }
+   if(v9&&v9.getState){
+    const stV9=v9.getState();
+    if(stV9&&stV9.studentId===id)stV9.studentProfile=profile;
    }
    if(show){if(teacherMode()){state.page='student-profile';renderCalendar();}else{ui.studentReturnPage=ui.page==='student-profile'?(ui.studentReturnPage||'directory'):ui.page;ui.studentId=id;ui.page='student-profile';render();}}
    return profile;
@@ -1164,6 +1169,29 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    }
    throw err;
   }
+ }
+ async function waitForSeededLessons(studentId,contractId,opts={}){
+  if(!studentId||!school())return false;
+  if(state.studentProfile&&state.studentProfile.id===studentId){
+   const curList=Array.isArray(state.studentProfile.contracts)?state.studentProfile.contracts:[];
+   const curMatch=contractId?curList.find(c=>c.id===contractId):curList[0];
+   if(curMatch&&Array.isArray(curMatch.lessons)&&curMatch.lessons.length>0)return false;
+  }
+  const maxAttempts=Number(opts.maxAttempts||5);
+  const delayMs=Number(opts.delayMs||350);
+  for(let attempt=0;attempt<maxAttempts;attempt++){
+   if(attempt===0&&typeof opts.onWaiting==='function')opts.onWaiting();
+   try{
+    const prof=await call('calendar_student_profile',{p_school:school(),p_student:studentId});
+    const contracts=Array.isArray(prof?.contracts)?prof.contracts:[];
+    const match=contractId?contracts.find(c=>c.id===contractId):contracts[0];
+    if(match&&Array.isArray(match.lessons)&&match.lessons.length>0){
+     return true;
+    }
+   }catch(_){return false;}
+   await new Promise(r=>setTimeout(r,delayMs));
+  }
+  return true;
  }
  const lessonSort=(a,b)=>(a.date||a.original_date||'9999-12-31').localeCompare(b.date||b.original_date||'9999-12-31')||String(a.time||'').localeCompare(String(b.time||''));
  function studentProfileView(admin=false,adminSections=null){
@@ -1218,7 +1246,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    const pendingReasonHtml=(l.status==='needs_reschedule'&&(latestHist?.note||l.original_date))
     ? `<div class="cal-reschedule-reason" style="margin-top:3px;font-size:12px;color:var(--warn-text,#b45309);">${latestHist?.old_date||l.original_date?`Data original: <strong>${dateBR(latestHist?.old_date||l.original_date)}</strong> · `:''}${safe(latestHist?.note||'Aguardando reagendamento individual')}</div>`
     : '';
-   const originBadge=l.origin==='after_end'?' <span class="pill pill-warning" style="margin-left:4px">Após término</span>':(l.origin==='makeup'?` <span class="pill pill-signed" style="margin-left:4px">Reposição${l.makeup_deadline?` (até ${dateBR(l.makeup_deadline)})`:''}</span>`:(l.origin==='overflow'?' <span class="pill pill-warning" style="margin-left:4px">Excedente</span>':''));
+   const originBadge=l.origin==='after_end'?' <span class="pill pill-warning" style="margin-left:4px">Após término</span>':(l.origin==='makeup'?' <span class="pill pill-signed" style="margin-left:4px">Reposição</span>':(l.origin==='overflow'?' <span class="pill pill-warning" style="margin-left:4px">Excedente</span>':''));
    return `<div class="cal-lesson-row"><span class="cal-lesson-number">#${Number(l.number)}</span><div class="cal-lesson-main"><strong>${l.date?`${safe(weekNames[parse(l.date).getDay()])}, ${dateBR(l.date)}`:'Data a definir'} ${l.time?'· '+safe(niceTime(l.time)):''}${isTemp?' <span class="cal-temp-badge">Horário temporário</span>':''}${originBadge}</strong><small>${safe(l.teacher_name||teacherName(l.teacher_id))} · ${safe(l.contract.course||'Aulas')} · ${Number(l.duration)} min · ${safe(textStatus(l.status))}</small>${pendingReasonHtml}${detail}</div><div class="cal-lesson-actions">${l.date&&l.date<=today()&&l.status!=='cancelled'?control('calOpenClassReport',l.has_report?'Ver Class Report':'Registrar Class Report',`data-id="${safeAttr(l.id)}"`,'primary'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${safeAttr(l.id)}"`,'light'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${safeAttr(l.id)}"`,'ghost'):''}</div></div>`;
   }).join(''):'<p class="muted">Nenhuma aula neste grupo.</p>';
   const total=contracts.reduce((n,c)=>n+Number(c.total||c.terms?.lessons_count||c.lessons_count||0),0);
@@ -1241,7 +1269,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    <button type="button" role="tab" aria-selected="${activeTab==='reports'}" class="cal-profile-tab ${activeTab==='reports'?'is-active':''}" data-action="calProfileMainTab" data-tab="reports">${navIcon('list')} <span>Class Report</span> <span class="cal-tab-badge">${reportsFilledCount}</span></button>
   </nav>`;
 
-  const weeklySlotsSection=`<section class="panel cal-section cal-profile-subsection"><div class="panel-head"><h2>Horários semanais atuais</h2>${contracts.some(c=>c.status==='signed')?control('calEditStudentSlots','Alterar professor e horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}</div><div class="cal-student-slots">${slotTags||'<span class="muted">Não há horário fixo associado nesta matrícula.</span>'}</div>${tempBanner}${planned?`<p class="form-note">${planned} aula(s) anterior(es) sem registro de realização.</p>`:''}</section>`;
+  const weeklySlotsSection=`<section class="panel cal-section cal-profile-subsection"><div class="panel-head"><h2>Horários semanais atuais</h2>${contracts.some(c=>c.status==='signed'||['active','scheduled'].includes(c.enrollment_status))?control('calEditStudentSlots','Alterar professor e horários',`data-id="${safeAttr(profile.id)}"`,'light'):''}</div><div class="cal-student-slots">${slotTags||'<span class="muted">Não há horário fixo associado nesta matrícula.</span>'}</div>${tempBanner}${planned?`<p class="form-note">${planned} aula(s) anterior(es) sem registro de realização.</p>`:''}</section>`;
 
   let tabContent='';
   if(activeTab==='sobre'){
@@ -2066,7 +2094,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   }
  });
 
- return {data,plan,load,loadSafe,ensureRangeLoaded,clearStudentState,view,teacherShell,renderCalendar,getTeacherAccess,processPendingInvite,enterTeacherIfApplicable,
+ return {data,plan,load,loadSafe,ensureRangeLoaded,clearStudentState,invalidateCaches,waitForSeededLessons,view,teacherShell,renderCalendar,getTeacherAccess,processPendingInvite,enterTeacherIfApplicable,
   inviteLanding,getFormPicker,updateFormPicker,slotIdForSchedule,autoPreview,applyTerms,hasAccess,action,change,submit,refresh:reload,adminNav,
   getOnboardingSnapshot:()=>state.snapshot,studentSchedulePicker,studentSlotChoices,computeBulkSlotPlan,
   studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,

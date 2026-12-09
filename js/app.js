@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.9.10';
-import {generateContractPdf} from './pdf-contract.js?v=8.9.10';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.9.10';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.9.10';
-import {createCalendar} from './calendar-v6.js?v=8.9.10';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.9.10';
-import {parseCSV,isoDate} from './csv.js?v=8.9.10';
-import {createOnboarding} from './onboarding-v67.js?v=8.9.10';
-import {startStudentPortal} from './student-portal.js?v=8.9.10';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.9.10';
+import {TEMPLATES} from './templates.js?v=8.10.0';
+import {generateContractPdf} from './pdf-contract.js?v=8.10.0';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.10.0';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.10.0';
+import {createCalendar} from './calendar-v6.js?v=8.10.0';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.0';
+import {parseCSV,isoDate} from './csv.js?v=8.10.0';
+import {createOnboarding} from './onboarding-v67.js?v=8.10.0';
+import {startStudentPortal} from './student-portal.js?v=8.10.0';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.10.0';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -20,7 +20,7 @@ const sb = IS_PUBLIC_PORTAL
  : createClient(SUPA_URL, KEY);
 // Campanella V6: calendario interno. As integracoes de assinaturas/Drive seguem suspensas.
 const EXTERNAL_SIGNATURE_ENABLED=false;
-const db={leads:[],interviews:[],packages:[],students:[],contracts:[],profiles:[],teachers:[],contract_types:[],school_settings:[],interview_invites:[],external_signatures:[],crm_followups:[],crm_appointments:[],crm_activities:[],crm_pipeline_columns:[],crm_tags:[]};
+const db={leads:[],interviews:[],packages:[],students:[],contracts:[],enrollments:[],profiles:[],teachers:[],contract_types:[],school_settings:[],interview_invites:[],external_signatures:[],crm_followups:[],crm_appointments:[],crm_activities:[],crm_pipeline_columns:[],crm_tags:[]};
 const ui={page:'dashboard',user:null,role:null,teacherId:null,teacherSchoolName:null,teacherAccess:[],schoolId:null,schools:[],memberships:[],schoolMembers:[],schoolAdmins:null,emailConfirmCallback:false,isPlatformAdmin:false,schoolLicense:null,licenseActive:false,licenseChecking:true,licenses:[],platformSchools:[],platformProfiles:[],platformKeys:[],platformEvents:[],platformRenewalKeys:[],platformSearch:'',platformFilter:'all',newlyIssuedKey:null,driveConnection:null,search:'',expiry:'all',leadStatus:'all',interviewStatus:'all',contractStatus:'all',enrollmentTab:'current',studentTab:'active',studentId:null,studentReturnPage:'directory',contractTab:'current',interviewTab:'current',sidebarCollapsed:(()=>{try{return localStorage.getItem('campanella:sidebar-collapsed')==='true';}catch(e){return false;}})(),expandedNavGroups:null};
 
 // Campanella V7.2 - Planos de Uso, Limites e Adicionais
@@ -793,7 +793,7 @@ function login(){
      `</div>`+
     `</div>`+
    `</div>`+
-   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.10</span></div>`+
+   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.0</span></div>`+
   `</aside>`+
   `<main class="login-area">`+
    `<div class="login-header-controls">${themeSelectorMarkup()}</div>`+
@@ -853,7 +853,7 @@ function authIllustration(){
    `<h1 class="login-hero-title">Seu acesso, <span class="login-hero-accent">com total segurança.</span></h1>`+
    `<p class="login-hero-desc">Ambiente protegido para recuperação de conta e administração das suas escolas.</p>`+
   `</div>`+
-  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.9.10</span></div>`+
+  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.0</span></div>`+
  `</aside>`;
 }
 function authWrap(content){
@@ -1120,14 +1120,17 @@ async function refresh(){
  if(!myMember){await loadSchools();if(!ui.schoolId){$('#app').innerHTML=noSchoolPage();return;}ui.page='dashboard';return refresh();}
  const newData={};
  await Promise.all(Object.keys(db).map(async k=>{
-  const all=[];const pageSize=500;const maxPages=(['leads','students','contracts','interviews'].includes(k)||k.startsWith('crm_'))?20:1;
+  const all=[];const pageSize=500;const maxPages=(['leads','students','contracts','enrollments','interviews'].includes(k)||k.startsWith('crm_'))?20:1;
   if(k==='profiles'&&!schoolMembers.length){newData[k]=[];return;}
   for(let page=0;page<maxPages;page++){
    let q=sb.from(k).select('*');
    q=k==='profiles'?q.in('id',schoolMembers.map(m=>m.user_id)):q.eq('school_id',schoolId);
    const {data,error}=await q.order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
    if(version!==refreshVersion||ui.schoolId!==schoolId){ensureBootCleared();return;}
-   if(error)throw error;
+   if(error){
+    if(k==='enrollments'){newData[k]=[];return;}
+    throw error;
+   }
    all.push(...(data||[]));if(!data||data.length<pageSize)break;
   }
   newData[k]=all;
@@ -1136,13 +1139,18 @@ async function refresh(){
  ui.schoolMembers=schoolMembers;ui.role='admin';
  Object.assign(db,newData);
  ui.driveConnection=null;
+ calendar.invalidateCaches?.();
  await Promise.all([
   (async()=>{try{const {data:admData,error:admErr}=await sb.rpc('school_admin_list',{p_school:schoolId});ui.schoolAdmins=(!admErr&&admData)?admData:null;}catch(e){ui.schoolAdmins=null;}})(),
   calendar.getTeacherAccess().then(acc=>{ui.teacherAccess=acc||[];}).catch(()=>{ui.teacherAccess=[];}),
   calendar.loadSafe()
  ]);
  if(ui.page==='student-profile'&&ui.studentId){
-  try{await calendar.openStudent(ui.studentId,false);}catch(e){}
+  if(!lookup('students',ui.studentId)){
+   ui.page=ui.studentReturnPage||'directory';ui.studentId=null;
+  }else{
+   try{await calendar.openStudent(ui.studentId,false,{force:true});}catch(e){}
+  }
  }
  render();
 }
@@ -1190,7 +1198,43 @@ function render(){
  restoreScroll();
 }
 function isPreexistingContract(c){return !!(c&&(c.template_version==='preexisting'||c.terms?.is_preexisting_contract||String(c.audit?.method||'').startsWith('preexisting_')));};
-function enrollmentState(c){if(c.status==='closed'||c.status==='superseded')return 'closed';if(c.status!=='signed')return null;if(c.terms?.start_date>today())return 'scheduled';return diffDays(c.terms?.end_date||'')<0?'expired':'active';}
+function enrollmentForContract(c){if(!c)return null;const list=db.enrollments||[];return (c.enrollment_id&&list.find(e=>e.id===c.enrollment_id))||null;}
+function formatOverflowPolicyLabel(p){
+ if(p==='to_reschedule')return 'Deixar em A reagendar (sem data)';
+ if(p==='schedule_after_end')return 'Agendar após o término do contrato';
+ if(p==='expire')return 'Expirar (opção antiga)';
+ if(p==='makeup_after_end')return 'Reposição após término (opção antiga)';
+ if(p==='carry_over')return 'Crédito para rematrícula (opção antiga)';
+ return p||'Deixar em A reagendar (sem data)';
+}
+async function waitAndRefreshAfterActivation(studentId,contractId){
+ await refresh();
+ const targetStudent=studentId||lookup('contracts',contractId)?.student_id||null;
+ const targetContract=contractId?lookup('contracts',contractId):null;
+ const expectsLessons=Boolean(targetStudent&&targetContract&&targetContract.terms?.calendar_v6?.slot_ids?.length&&Number(targetContract.terms?.remaining_lessons??targetContract.terms?.lessons_count??0)>0);
+ if(expectsLessons&&typeof calendar.waitForSeededLessons==='function'){
+  const ready=await calendar.waitForSeededLessons(targetStudent,targetContract.id,{
+   onWaiting:()=>{startBusy('Gerando aulas no calendário...');}
+  }).finally(()=>{finishBusy();});
+  if(ready)await refresh();
+ }
+}
+function enrollmentState(c){
+ const e=enrollmentForContract(c);
+ if(e){
+  if(e.status==='cancelled')return 'cancelled';
+  if(e.status==='closed')return 'closed';
+  if(e.status==='pending')return null;
+  const start=e.start_date||c.terms?.start_date||'';
+  const end=e.end_date||c.terms?.end_date||'';
+  if(start&&start>today())return 'scheduled';
+  return end&&diffDays(end)<0?'expired':'active';
+ }
+ if(c.status==='closed'||c.status==='superseded')return 'closed';
+ if(c.status!=='signed')return null;
+ if(c.terms?.start_date>today())return 'scheduled';
+ return diffDays(c.terms?.end_date||'')<0?'expired':'active';
+}
 function contractExtraBadges(c){
  let badges='';
  if(c.status==='signed'&&c.audit?.cancellation_notice?.keep_until_date&&c.audit?.cancellation_notice?.effective_date){
@@ -1201,7 +1245,7 @@ function contractExtraBadges(c){
  }
  return badges;
 }
-function enrollmentTag(c){const ext=contractExtraBadges(c);if(isPreexistingContract(c))return '<span class="pill pill-signed">Contrato preexistente</span>'+ext;if(c.status==='signed'&&c.audit?.method==='manual_registry')return `<span class="pill pill-signed">${enrollmentState(c)==='expired'?'Expirada · Manual':enrollmentState(c)==='scheduled'?'Agendada · Manual':'Assinado · Manual'}</span>`+ext;const st=enrollmentState(c);return (st==='closed'?'<span class="pill">Encerrada</span>':st==='scheduled'?'<span class="pill pill-sent">Agendada</span>':st==='expired'?'<span class="pill pill-sent">Expirada</span>':st==='active'?'<span class="pill pill-signed">Ativa</span>':contractTag(c))+ext;}
+function enrollmentTag(c){const ext=contractExtraBadges(c);const st=enrollmentState(c);if(st==='cancelled')return '<span class="pill pill-void">Cancelada</span>'+ext;if(isPreexistingContract(c)&&st!=='closed')return '<span class="pill pill-signed">Contrato preexistente</span>'+ext;if(c.status==='signed'&&c.audit?.method==='manual_registry')return `<span class="pill pill-signed">${st==='expired'?'Expirada · Manual':st==='scheduled'?'Agendada · Manual':'Assinado · Manual'}</span>`+ext;return (st==='closed'?'<span class="pill">Encerrada</span>':st==='scheduled'?'<span class="pill pill-sent">Agendada</span>':st==='expired'?'<span class="pill pill-sent">Expirada</span>':st==='active'?'<span class="pill pill-signed">Ativa</span>':contractTag(c))+ext;}
 function contractTag(c){const ext=contractExtraBadges(c);if(isPreexistingContract(c))return '<span class="pill pill-signed">Contrato preexistente</span>'+ext;if(c.status==='pre_enrolled')return '<span class="pill pill-sent">Pré-matrícula feita</span>';if(c.status==='ready_manual')return '<span class="pill pill-sent">Contrato gerado · Assinatura pendente</span>';if(c.status==='sent'&&!externalSignatureFor(c.id))return '<span class="pill pill-sent">Aguardando pré-matrícula</span>';if(c.status==='signed'&&c.audit?.method==='manual_registry')return '<span class="pill pill-signed">Assinado · Registro manual</span>'+ext;return (c.status==='draft'?'<span class="pill">A enviar</span>':c.status==='sent'?'<span class="pill pill-sent">Enviado</span>':c.status==='signed'?(enrollmentState(c)==='expired'?'<span class="pill pill-sent">Expirado</span>':'<span class="pill pill-signed">Ativo</span>'):c.status==='closed'||c.status==='superseded'?'<span class="pill">Encerrado</span>':c.status==='void'?'<span class="pill pill-void">Cancelado</span>':tag(c.status))+ext;}
 function expiryBadge(c){const d=diffDays(c.terms?.end_date||'');return `<span class="pill ${d<=30?'pill-sent':'pill-signed'}">${d<0?'Expirou há '+(-d)+' dias':d===0?'Expira hoje':d+' dias'}</span>`;}
 function dashboard(){
@@ -1596,21 +1640,21 @@ function contractActionsMenu(c){
  }else if(isPreexistingContract(c)||isOngoing){
   if(['draft','sent','pre_enrolled'].includes(c.status)){
    opt('activatePreexisting','Ativar matrícula (contrato em vigor)');
-   opt('voidContract','Cancelar contrato','danger');
+   opt('cancelPendingEnrollment','Cancelar matrícula','danger');
   }
  }else{
   if(['draft','sent'].includes(c.status)){opt('fillPreEnrollment','Preencher pré-matrícula');opt('sendContract','Gerar link de pré-matrícula');}
   if(['pre_enrolled','ready_manual'].includes(c.status)||(c.status==='signed'&&c.audit?.method==='manual_registry'))opt('manualDownload','Baixar contrato sem assinaturas (PDF)');
   if(c.status==='ready_manual')opt('manualConfirm','Marcar como assinado manualmente');
-  if(['draft','sent','pre_enrolled','ready_manual'].includes(c.status))opt('voidContract','Cancelar contrato','danger');
+  if(['draft','sent','pre_enrolled','ready_manual'].includes(c.status))opt('cancelPendingEnrollment','Cancelar matrícula','danger');
   if(c.status==='signed'&&c.audit?.method!=='manual_registry'&&!isOngoing)opt('proof','Baixar cópia do registro anterior (HTML)');
  }
  if(c.status==='signed'){
   opt('contractAddendum','Registrar aditivo contratual');
-  opt('closeEnrollment','Encerrar matrícula','danger');
+  opt('closeEnrollment','Cancelar / encerrar matrícula','danger');
  }
- opt('removeContract','Excluir contrato / matrícula','danger');
- const chevron=typeof ico==='function'?ico('chevron',12):'<span aria-hidden="true">⌄</span>';return `<details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Abrir ações do contrato"><span>Ações</span> ${chevron}</summary><div class="contract-actions-popover" role="menu">${a.join('')}</div></details>`;
+ if(canAdmin())opt('removeEnrollment','Excluir matrícula','danger');
+ const chevron=typeof ico==='function'?ico('chevron',12):'<span aria-hidden="true">⌄</span>';return `<details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Abrir ações da matrícula"><span>Ações</span> ${chevron}</summary><div class="contract-actions-popover" role="menu">${a.join('')}</div></details>`;
 }
 function attachOriginalPdfModal(contractId){
  const c=lookup('contracts',contractId);
@@ -1638,6 +1682,7 @@ async function adjustOngoingBalanceModal(contractId){
  const st=lookup('students',c.student_id);
  const t=lookup('teachers',c.terms?.teacher_id);
  const currentRemaining=c.terms?.remaining_lessons??c.terms?.lessons_count;
+ const curPolicy=(c.terms?.ongoing?.overflow_policy||c.terms?.overflow_policy)==='schedule_after_end'?'schedule_after_end':'to_reschedule';
  showModal(`<div class="eyebrow">Matrícula em andamento</div>
   <h2>Ajustar saldo de aulas</h2>
   <p class="modal-intro">Ajuste o saldo de aulas de <strong>${safe(st?.full_name||'Aluno')}</strong>. As aulas agendadas serão recalculadas na agenda do professor.</p>
@@ -1647,6 +1692,12 @@ async function adjustOngoingBalanceModal(contractId){
     <div class="field"><span>Professor</span><input type="text" value="${safe(t?.name||c.terms?.teacher_name||'')}" disabled></div>
     <div class="field"><span>Saldo atual cadastrado</span><input type="number" value="${Number(currentRemaining)||0}" disabled></div>
     <label class="field"><span>Novo saldo de aulas restantes</span><input type="number" name="new_remaining" min="0" max="500" value="${Number(currentRemaining)||0}" required></label>
+    <label class="field wide"><span>Se sobrarem aulas além do término do contrato (${dateBR(c.terms?.end_date)})</span>
+     <select name="overflow_policy">
+      <option value="to_reschedule" ${curPolicy==='to_reschedule'?'selected':''}>Deixar em A reagendar (sem data)</option>
+      <option value="schedule_after_end" ${curPolicy==='schedule_after_end'?'selected':''}>Agendar após o término do contrato</option>
+     </select>
+    </label>
     <label class="field wide"><span>Motivo do ajuste</span><input type="text" name="reason" placeholder="Ex.: aluno apresentou comprovante de aulas anteriores" required></label>
    </div>
    <div id="adjustBalancePreviewBox" style="margin-top:12px"></div>
@@ -1663,6 +1714,7 @@ async function adjustOngoingBalanceModal(contractId){
  simBtn?.addEventListener('click',async ()=>{
   const newRem=Number(form.elements.new_remaining.value);
   const reason=form.elements.reason.value.trim();
+  const ovPolicy=form.elements.overflow_policy?.value==='schedule_after_end'?'schedule_after_end':'to_reschedule';
   if(!reason){toast('Informe o motivo do ajuste.',true);form.elements.reason.focus();return;}
   try{
    box.innerHTML='<div class="muted small">Simulando ajuste no calendário...</div>';
@@ -1670,7 +1722,8 @@ async function adjustOngoingBalanceModal(contractId){
     p_contract_id:c.id,
     p_data:{
      remaining_lessons:newRem,
-     lessons_done_before:c.terms?.ongoing?.lessons_done_before||c.terms?.lessons_done_before||0
+     lessons_done_before:c.terms?.ongoing?.lessons_done_before||c.terms?.lessons_done_before||0,
+     overflow_policy:ovPolicy
     },
     p_reason:reason,
     p_dry_run:true
@@ -1792,7 +1845,7 @@ async function activatePreexisting(id){
    if(c.interview_id)await save('interviews',{pipeline_status:'enrolled'},c.interview_id);
   }
   closeModal();
-  await refresh();
+  await waitAndRefreshAfterActivation(c.student_id,c.id);
   toast(`Matrícula ativada com sucesso! Contrato preexistente em vigor até ${dateBR(c.terms?.end_date)}.`);
  }finally{
   finishBusy();
@@ -1814,7 +1867,7 @@ async function confirmManualContract(id){
  const c=lookup('contracts',id);if(!c||c.status!=='ready_manual')throw new Error('Gere o PDF primeiro.');
  if(!await confirmManualSignatureUI())return;
  const {error}=await sb.rpc('confirm_manual_contract',{p_contract_id:id});if(error)throw error;
- await refresh();toast('Assinatura registrada manualmente no controle da escola.');
+ await waitAndRefreshAfterActivation(c.student_id,c.id);toast('Assinatura registrada manualmente no controle da escola.');
 }
 
 function schoolSignatureModal(){if(!canAdmin())throw new Error('Apenas administradores podem configurar a assinatura.');const settings=db.school_settings[0]||{},pending=!!currentSchool().deletion_requested_at;showModal(`<div class="eyebrow">Serviços e contratos</div><h2>Assinatura da escola</h2><p class="modal-intro">Defina o responsável e a imagem de assinatura utilizada nos contratos da unidade.</p><form id="ownerForm" class="license-form">${input('Nome do responsável pela assinatura','owner_name',settings.owner_name||'')}<label class="field"><span>Assinatura PNG/JPG (até 90 KB)</span><input type="file" name="signature_file" accept="image/png,image/jpeg"></label><div class="signature-preview">${settings.owner_signature_png?`<img src="${safe(settings.owner_signature_png)}" alt="Assinatura cadastrada">`:'<span>Nenhuma assinatura cadastrada.</span>'}</div><div class="form-footer"><button class="btn" ${pending||!ui.licenseActive?'disabled':''}>Salvar assinatura</button></div></form>`);}
@@ -1877,7 +1930,7 @@ function previewContract(id){const c=lookup('contracts',id);if(!c)return;
  const isOngoing=c.enrollment_origin==='ongoing';
  const preexisting=isOngoing||isPreexistingContract(c);
  let html=c.signed_document_html||(isOngoing
-    ? `<article class="legal-document"><h2>Matrícula em Andamento</h2><div class="notice" style="margin:20px 0"><p><strong>Matrícula migrada/implantada no Campanella</strong></p><p>Este contrato foi firmado originalmente em <b>${dateBR(c.terms?.start_date)}</b> com término previsto em <b>${dateBR(c.terms?.end_date)}</b>. O agendamento no sistema iniciou em <b>${dateBR(c.schedule_from_date||c.onboarded_at||c.terms?.start_date)}</b> com saldo restante de <b>${c.terms?.remaining_lessons??c.terms?.lessons_count}</b> aula(s).</p></div><div class="detail-grid" style="margin-top:20px"><div class="detail-item"><span>Aluno</span><strong>${safe(s.full_name)}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(lookup('teachers',c.terms?.teacher_id)?.name||c.terms?.teacher_name||'—')}</strong></div><div class="detail-item"><span>Vigência original</span><strong>${dateBR(c.terms?.start_date)} até ${dateBR(c.terms?.end_date)}</strong></div><div class="detail-item"><span>Total contratado</span><strong>${c.terms?.lessons_count} aulas</strong></div><div class="detail-item"><span>Realizadas antes</span><strong>${c.terms?.ongoing?.lessons_done_before ?? c.terms?.lessons_done_before ?? c.lessons_done_before ?? 0} aulas</strong></div><div class="detail-item"><span>Saldo no sistema</span><strong>${c.terms?.remaining_lessons??c.terms?.lessons_count} aulas</strong></div><div class="detail-item"><span>Política de excedentes</span><strong>${safe(c.terms?.overflow_policy||'expire')}</strong></div></div>${c.pdf_url?`<div style="margin-top:20px"><a href="${safe(c.pdf_url)}" target="_blank" rel="noopener noreferrer" class="btn light">Abrir documento original anexado (PDF)</a></div>`:''}</article>`
+    ? `<article class="legal-document"><h2>Matrícula em Andamento</h2><div class="notice" style="margin:20px 0"><p><strong>Matrícula migrada/implantada no Campanella</strong></p><p>Este contrato foi firmado originalmente em <b>${dateBR(c.terms?.start_date)}</b> com término previsto em <b>${dateBR(c.terms?.end_date)}</b>. O agendamento no sistema iniciou em <b>${dateBR(c.schedule_from_date||c.onboarded_at||c.terms?.start_date)}</b> com saldo restante de <b>${c.terms?.remaining_lessons??c.terms?.lessons_count}</b> aula(s).</p></div><div class="detail-grid" style="margin-top:20px"><div class="detail-item"><span>Aluno</span><strong>${safe(s.full_name)}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(lookup('teachers',c.terms?.teacher_id)?.name||c.terms?.teacher_name||'—')}</strong></div><div class="detail-item"><span>Vigência original</span><strong>${dateBR(c.terms?.start_date)} até ${dateBR(c.terms?.end_date)}</strong></div><div class="detail-item"><span>Total contratado</span><strong>${c.terms?.lessons_count} aulas</strong></div><div class="detail-item"><span>Realizadas antes</span><strong>${c.terms?.ongoing?.lessons_done_before ?? c.terms?.lessons_done_before ?? c.lessons_done_before ?? 0} aulas</strong></div><div class="detail-item"><span>Saldo no sistema</span><strong>${c.terms?.remaining_lessons??c.terms?.lessons_count} aulas</strong></div><div class="detail-item"><span>Destino de aulas excedentes</span><strong>${safe(formatOverflowPolicyLabel(c.terms?.ongoing?.overflow_policy||c.terms?.overflow_policy))}</strong></div></div>${c.pdf_url?`<div style="margin-top:20px"><a href="${safe(c.pdf_url)}" target="_blank" rel="noopener noreferrer" class="btn light">Abrir documento original anexado (PDF)</a></div>`:''}</article>`
    : (preexisting
    ? `<article class="legal-document"><h2>Contrato Preexistente</h2><div class="notice" style="margin:20px 0"><p><strong>Matrícula migrada de contrato anterior</strong></p><p>O documento físico/externo foi firmado diretamente com a escola e não necessita de assinatura digital pelo Campanella.</p></div><div class="detail-grid" style="margin-top:20px"><div class="detail-item"><span>Aluno</span><strong>${safe(s.full_name)}</strong></div><div class="detail-item"><span>Professor</span><strong>${safe(lookup('teachers',c.terms?.teacher_id)?.name||c.terms?.teacher_name||'—')}</strong></div><div class="detail-item"><span>Vigência</span><strong>${dateBR(c.terms?.start_date)} até ${dateBR(c.terms?.end_date)}</strong></div><div class="detail-item"><span>Total de aulas</span><strong>${c.terms?.lessons_count} aulas</strong></div></div></article>`
    : `<article class="legal-document">${renderContract(externalSignatureFor(c.id)?c:{...c,manualUnsigned:true,signed_at:null},s,{unsigned:!externalSignatureFor(c.id)})}</article>`));
@@ -1891,7 +1944,7 @@ function studentsView(){
   const st=enrollmentState(c);
   const isPendingManual=['pre_enrolled','ready_manual'].includes(c.status);
   if(ui.enrollmentTab==='closed')return st==='closed';
-  return (st&&st!=='closed')||isPendingManual;
+  return (st&&st!=='closed'&&st!=='cancelled')||isPendingManual;
  }).filter(c=>{
   const s=lookup('students',c.student_id),s2=c.student2_id?lookup('students',c.student2_id):null;
   const text=[s?.full_name,s?.email,s2?.full_name,s2?.email,c.terms?.package_name,c.terms?.course].join(' ').toLowerCase();
@@ -1908,7 +1961,8 @@ function studentsView(){
    return row([nameLabel,safe(c.terms?.package_name||'Personalizado'),`${dateBR(c.terms?.start_date)} — ${dateBR(c.terms?.end_date)}`,statusCell,`${(()=>{
   const canRenew=['signed','closed','superseded'].includes(c.status);
   const canClose=c.status==='signed';
-  return `<div class="actions actions-right"><button class="table-action-btn" data-action="studentDetail" data-id="${s?.id}">${ico('profile',13)} <span>Ver perfil</span></button><details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Mais ações"><span>Ações</span> ${ico('chevron',11)}</summary><div class="contract-actions-popover" role="menu">${['pre_enrolled','ready_manual'].includes(c.status)?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualDownload" data-id="${c.id}">Baixar contrato (PDF)</button>`:''}${c.status==='ready_manual'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualConfirm" data-id="${c.id}">Marcar como assinado manualmente</button>`:''}${canRenew?`<button class="contract-menu-item" type="button" role="menuitem" data-action="renew" data-id="${c.id}">${ico('restore',14)} Rematricular</button>`:''}${isOngoing&&c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="adjustOngoingBalance" data-id="${c.id}">Ajustar saldo</button>`:''}${c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="contractAddendum" data-id="${c.id}">Registrar aditivo</button>`:''}${canClose?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="closeEnrollment" data-id="${c.id}">${ico('trash',14)} Encerrar matrícula</button>`:''}<button class="contract-menu-item danger" type="button" role="menuitem" data-action="removeContract" data-id="${c.id}">${ico('trash',14)} Excluir contrato / matrícula</button></div></details></div>`;
+  const canCancelPending=['draft','sent','pre_enrolled','ready_manual'].includes(c.status);
+  return `<div class="actions actions-right"><button class="table-action-btn" data-action="studentDetail" data-id="${s?.id}">${ico('profile',13)} <span>Ver perfil</span></button><details class="contract-actions-dropdown"><summary class="table-action-btn" aria-label="Mais ações"><span>Ações</span> ${ico('chevron',11)}</summary><div class="contract-actions-popover" role="menu">${['pre_enrolled','ready_manual'].includes(c.status)?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualDownload" data-id="${c.id}">Baixar contrato (PDF)</button>`:''}${c.status==='ready_manual'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="manualConfirm" data-id="${c.id}">Marcar como assinado manualmente</button>`:''}${canRenew?`<button class="contract-menu-item" type="button" role="menuitem" data-action="renew" data-id="${c.id}">${ico('restore',14)} Rematricular</button>`:''}${isOngoing&&c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="adjustOngoingBalance" data-id="${c.id}">Ajustar saldo</button>`:''}${c.status==='signed'?`<button class="contract-menu-item" type="button" role="menuitem" data-action="contractAddendum" data-id="${c.id}">Registrar aditivo</button>`:''}${canClose?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="closeEnrollment" data-id="${c.id}">${ico('trash',14)} Cancelar / encerrar matrícula</button>`:''}${canCancelPending?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="cancelPendingEnrollment" data-id="${c.id}">${ico('trash',14)} Cancelar matrícula</button>`:''}${canAdmin()?`<button class="contract-menu-item danger" type="button" role="menuitem" data-action="removeEnrollment" data-id="${c.id}">${ico('trash',14)} Excluir matrícula</button>`:''}</div></details></div>`;
 })()}`]);}),'Nenhuma matrícula neste filtro.')}</section>`;
 }
 
@@ -2913,9 +2967,7 @@ function renderOngoingReviewStep(f,baseTerms,plannedTerms,preview){
  const overflowCount=preview.overflow_count??Math.max(0,baseTerms.remaining_lessons-fitCount);
  const firstLessonDate=preview.lessons?.[0]?.date||baseTerms.schedule_from_date;
  const lastLessonDate=preview.last_date_in_contract||preview.end_date||baseTerms.end_date;
- const cfg=db.school_settings[0]||{};
- const currentPolicy=baseTerms.overflow_policy||cfg.overflow_policy||'expire';
- const makeupDays=baseTerms.overflow_makeup_days||cfg.overflow_makeup_days||30;
+ const currentPolicy=baseTerms.overflow_policy==='schedule_after_end'?'schedule_after_end':'to_reschedule';
 
  const grid=f.querySelector('.form-grid');
  if(grid)grid.style.display='none';
@@ -2934,19 +2986,16 @@ function renderOngoingReviewStep(f,baseTerms,plannedTerms,preview){
  if(overflowCount>0){
   overflowCard=`<div class="card" style="margin:16px 0;padding:14px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px">
    <div style="font-weight:700;color:#b45309;margin-bottom:6px;display:flex;align-items:center;gap:6px">
-    <span>⚠ Atenção: O saldo não cabe nos horários regulares até o fim do contrato</span>
+    <span>⚠ Sobraram ${overflowCount} aula(s) que não cabem até o fim do contrato em ${dateBR(baseTerms.end_date)}. O que fazer com elas?</span>
    </div>
    <p style="margin:0 0 10px 0;font-size:13px;color:#78350f">
-    O aluno possui <strong>${baseTerms.remaining_lessons} aulas restantes</strong>, mas cabem apenas <strong>${fitCount} aulas</strong> até o término (${dateBR(baseTerms.end_date)}). Há <strong>${overflowCount} aula(s) excedente(s)</strong>.
+    O aluno possui <strong>${baseTerms.remaining_lessons} aula(s) restante(s)</strong>, mas cabem <strong>${fitCount} aula(s)</strong> até o término (${dateBR(baseTerms.end_date)}).
    </p>
    <label class="field wide" style="margin-bottom:8px">
     <span style="font-weight:600">Destino das aulas excedentes *</span>
     <select id="reviewOverflowPolicy" class="input" style="width:100%">
-     <option value="expire" ${currentPolicy==='expire'?'selected':''}>Expirar no término do contrato (padrão)</option>
-     <option value="makeup_after_end" ${currentPolicy==='makeup_after_end'?'selected':''}>Gerar como reposição após o término (sem prazo; a escola combina quando repor)</option>
-     <option value="carry_over" ${currentPolicy==='carry_over'?'selected':''}>Acumular como crédito para a próxima rematrícula</option>
-     <option value="schedule_after_end" ${currentPolicy==='schedule_after_end'?'selected':''}>Agendar após o término sem reposição</option>
-     <option value="to_reschedule" ${currentPolicy==='to_reschedule'?'selected':''}>Deixar em "A reagendar" sem data</option>
+     <option value="to_reschedule" ${currentPolicy==='to_reschedule'?'selected':''}>Deixar em A reagendar (sem data)</option>
+     <option value="schedule_after_end" ${currentPolicy==='schedule_after_end'?'selected':''}>Agendar após o término do contrato</option>
     </select>
    </label>
   </div>`;
@@ -3120,13 +3169,10 @@ function manualEnrollmentForm(id,defaultOrigin='new'){const s=lookup('students',
     <div id="ongoingEstimateResultBox" style="display:none;margin-top:8px"></div>
    </div>
    <label class="field wide">
-    <span>Política para aulas que ultrapassam a data final do contrato</span>
+    <span>Se sobrarem aulas além do término do contrato</span>
     <select name="overflow_policy">
-     <option value="expire" selected>Expirar no término do contrato (padrão)</option>
-     <option value="makeup_after_end">Gerar como reposição após o término</option>
-     <option value="carry_over">Acumular como crédito para a próxima rematrícula</option>
-     <option value="schedule_after_end">Agendar após o término sem reposição</option>
-     <option value="to_reschedule">Deixar em "A reagendar" sem data</option>
+     <option value="to_reschedule" selected>Deixar em A reagendar (sem data)</option>
+     <option value="schedule_after_end">Agendar após o término do contrato</option>
     </select>
    </label>
    <label class="field wide">
@@ -4032,7 +4078,7 @@ document.addEventListener('click',async e=>{
  if(action==='setThemeMode'){window.setThemeMode(x.dataset.mode);return;}
  if(action==='toggleNavGroup'){toggleNavGroup(x.dataset.group, e);return;}
  if(action==='toggleSidebar'){toggleSidebar();return;}
- if(!['calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','calProfileMainTab','calProfileCalTab','calProfileReportSubtab','calProfileCalNav','calStudentLessonsTab','ccToggleSortDir','calV9MonthCellClick','calV9ToggleMultiSelect','calV9ClearSelectedDates','calV9FilterSelectedWeekday','calV9ToggleLegend','calV9CloseLegend','calV9StudentBarClear','calV9StudentBarSameWeekday','calV9StudentBarViewDay','interviewStage','removeStudent','teacherRemove','teacherToggle','removeContract'].includes(action)) startBusy();
+ if(!['calPortalRegenerate','calPortalRevoke','calPortalCopy','calPortalToggleCount','calCancelBlock','calCancelLesson','calDeleteLesson','calCancelStudentPause','calDeleteSlot','calRemoveSlot','calRevokeTeacher','calProfileMainTab','calProfileCalTab','calProfileReportSubtab','calProfileCalNav','calStudentLessonsTab','ccToggleSortDir','calV9MonthCellClick','calV9ToggleMultiSelect','calV9ClearSelectedDates','calV9FilterSelectedWeekday','calV9ToggleLegend','calV9CloseLegend','calV9StudentBarClear','calV9StudentBarSameWeekday','calV9StudentBarViewDay','interviewStage','removeStudent','teacherRemove','teacherToggle','removeEnrollment','cancelPendingEnrollment'].includes(action)) startBusy();
  try{
  if(action.startsWith('onb'))return await onboarding.action(action,x);
  if(action.startsWith('cal')||action.startsWith('cc'))return await calendar.action(action,x,e);
@@ -4104,15 +4150,26 @@ document.addEventListener('click',async e=>{
  if(action==='exportStudentsCSV'){exportStudentsCSV();return;}
  if(action==='closeEnrollment'){return closeEnrollmentModal(id);}
  if(action==='contractAddendum'){return contractAddendumModal(id);}
- if(action==='removeContract'){
-  const c=lookup('contracts',id);if(!c)throw new Error('Contrato não encontrado.');
+ if(action==='removeEnrollment'){
+  if(!canAdmin())throw new Error('Apenas administradores podem excluir matrículas.');
+  const c=lookup('contracts',id);if(!c)throw new Error('Matrícula não encontrada.');
+  const enrId=c.enrollment_id||enrollmentForContract(c)?.id;
+  if(!enrId)throw new Error('Registro de matrícula não localizado.');
   const s=lookup('students',c.student_id),s2=c.student2_id?lookup('students',c.student2_id):null;
-  const label=c.kind==='dupla'?`${s?.full_name||'Aluno 1'} & ${s2?.full_name||'Aluno 2'}`:(s?.full_name||lookup('leads',c.lead_id)?.name||'este contrato');
-  if(!await window.campanellaConfirm(`Excluir DEFINITIVAMENTE o contrato/matrícula de "${label}" e remover suas aulas agendadas? Esta ação não pode ser desfeita.`,'Excluir contrato / matrícula','Excluir'))return;
-  const {error:rpcErr}=await sb.rpc('delete_contract_cascade',{p_school:ui.schoolId,p_contract_id:id});
-  if(rpcErr)throw rpcErr;
-  toast('Contrato / matrícula excluído.');
-  return refresh();
+  const label=c.kind==='dupla'?`${s?.full_name||'Aluno 1'} & ${s2?.full_name||'Aluno 2'}`:(s?.full_name||lookup('leads',c.lead_id)?.name||'este aluno');
+  const confirmMsg=`Excluir DEFINITIVAMENTE a matrícula de "${label}"? Isso apaga a matrícula, o contrato, as aulas e todo o histórico das aulas. Use só em caso de erro. Para encerrar uma matrícula normalmente, use Cancelar matrícula.`;
+  if(!await window.campanellaConfirm(confirmMsg,'Excluir matrícula','Excluir'))return;
+  startBusy('Excluindo matrícula...');
+  try{
+   const {error:rpcErr}=await sb.rpc('delete_enrollment_cascade',{p_school:ui.schoolId,p_enrollment_id:enrId});
+   if(rpcErr)throw rpcErr;
+   closeModal();
+   toast('Matrícula excluída.');
+   await refresh();
+  }finally{
+   finishBusy();
+  }
+  return;
  }
  if(action==='copyInterviewLink'){await navigator.clipboard.writeText($('#generatedLink').textContent);toast('Link de entrevista copiado.');return;}
  if(action==='editContractType')return typeForm(id);
@@ -4189,7 +4246,23 @@ document.addEventListener('click',async e=>{
   return refresh();
  }
  if(action==='removePackage'){if(!await window.campanellaConfirm('Excluir pacote? Pacotes utilizados não podem ser excluídos.','Excluir pacote','Excluir'))return;const {error}=await sb.from('packages').delete().eq('school_id',ui.schoolId).eq('id',id);if(error)throw error;toast('Pacote excluído.');return refresh();}
- if(action==='voidContract'){if(!await window.campanellaConfirm('Cancelar contrato e invalidar seu link?'))return;const {error}=await sb.rpc('void_manual_contract',{p_contract_id:id});if(error)throw error;toast('Contrato cancelado.');return refresh();}
+ if(action==='cancelPendingEnrollment'){
+  const c=lookup('contracts',id);if(!c)throw new Error('Matrícula não encontrada.');
+  const enrId=c.enrollment_id||enrollmentForContract(c)?.id;
+  if(!enrId)throw new Error('Registro de matrícula não localizado.');
+  if(!await window.campanellaConfirm('Cancelar esta matrícula pendente e invalidar o contrato/link vinculado?','Cancelar matrícula','Cancelar matrícula'))return;
+  startBusy('Cancelando matrícula...');
+  try{
+   const {error}=await sb.rpc('cancel_pending_enrollment',{p_school:ui.schoolId,p_enrollment_id:enrId});
+   if(error)throw error;
+   closeModal();
+   toast('Matrícula cancelada.');
+   await refresh();
+  }finally{
+   finishBusy();
+  }
+  return;
+ }
  if(action==='adminSwitchInviteAccount'){await sb.auth.signOut();return adminInviteLanding(currentAdminInviteToken,null);}
  if(action==='switchToTeacherMode'){
   const t=myTeacherInActiveSchool();
@@ -4618,6 +4691,7 @@ document.addEventListener('submit',async event=>{
   const d=formData(f);
   const newRem=Number(d.new_remaining);
   const reason=d.reason?.trim();
+  const ovPolicy=d.overflow_policy==='schedule_after_end'?'schedule_after_end':'to_reschedule';
   if(isNaN(newRem)||newRem<0)throw new Error('Informe um saldo de aulas válido.');
   if(!reason)throw new Error('Informe o motivo do ajuste.');
   const c=lookup('contracts',id);
@@ -4625,7 +4699,8 @@ document.addEventListener('submit',async event=>{
    p_contract_id:id,
    p_data:{
     remaining_lessons:newRem,
-    lessons_done_before:c?.terms?.ongoing?.lessons_done_before||c?.terms?.lessons_done_before||0
+    lessons_done_before:c?.terms?.ongoing?.lessons_done_before||c?.terms?.lessons_done_before||0,
+    overflow_policy:ovPolicy
    },
    p_reason:reason,
    p_dry_run:false
@@ -4886,7 +4961,7 @@ document.addEventListener('submit',async event=>{
   closeModal();
   ui.search='';ui.enrollmentTab='current';ui.contractTab='current';ui.contractStatus='all';ui.expiry='all';
   if(isPreexisting){
-   await refresh();
+   await waitAndRefreshAfterActivation(s.id,renewed?.id);
    toast('Rematrícula ativada com sucesso (contrato preexistente).');
    await studentDetail(s.id);
    return;
@@ -5000,8 +5075,9 @@ document.addEventListener('submit',async event=>{
   }
 
   const doneBeforeVal=isOngoing?Number(f.elements.lessons_done_before?.value||Math.max(0,count-(remainingLessonsVal||0))):0;
-  const overflowPolicy=isOngoing?(f.elements.overflow_policy?.value||db.school_settings[0]?.overflow_policy||'expire'):null;
-  const overflowMakeupDays=isOngoing?Number(f.elements.overflow_makeup_days?.value||db.school_settings[0]?.overflow_makeup_days||30):null;
+  const rawOverflowPolicy=f.elements.overflow_policy?.value||'to_reschedule';
+  const overflowPolicy=isOngoing?(rawOverflowPolicy==='schedule_after_end'?'schedule_after_end':'to_reschedule'):null;
+  const overflowMakeupDays=null;
   const onboardingNote=isOngoing?(f.elements.onboarding_note?.value?.trim()||null):null;
   const remainingInstallments=isOngoing&&f.elements.remaining_installments?.value?Number(f.elements.remaining_installments.value):null;
   const nextDueDate=isOngoing&&f.elements.next_due_date?.value?f.elements.next_due_date.value:null;
@@ -5151,7 +5227,7 @@ document.addEventListener('submit',async event=>{
   if(isOngoing){
    toast('Matrícula em andamento cadastrada com sucesso! Aulas futuras agendadas.');
    try{
-    await refresh();
+    await waitAndRefreshAfterActivation(student.id,enrollment?.id);
    }catch(refreshErr){
     console.error('Erro ao atualizar dados após matrícula em andamento:',refreshErr);
     toast('Matrícula salva, mas não foi possível atualizar a tela agora. Recarregue a página.',true);
@@ -5166,7 +5242,7 @@ document.addEventListener('submit',async event=>{
    return;
   }
   if(isPreexisting){
-   await refresh();
+   await waitAndRefreshAfterActivation(student.id,enrollment?.id);
    toast('Matrícula ativada com sucesso (contrato preexistente).');
    await studentDetail(student.id);
    return;
