@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.10.0';
-import {generateContractPdf} from './pdf-contract.js?v=8.10.0';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.10.0';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.10.0';
-import {createCalendar} from './calendar-v6.js?v=8.10.0';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.0';
-import {parseCSV,isoDate} from './csv.js?v=8.10.0';
-import {createOnboarding} from './onboarding-v67.js?v=8.10.0';
-import {startStudentPortal} from './student-portal.js?v=8.10.0';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.10.0';
+import {TEMPLATES} from './templates.js?v=8.10.1';
+import {generateContractPdf} from './pdf-contract.js?v=8.10.1';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.10.1';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.10.1';
+import {createCalendar} from './calendar-v6.js?v=8.10.1';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.1';
+import {parseCSV,isoDate} from './csv.js?v=8.10.1';
+import {createOnboarding} from './onboarding-v67.js?v=8.10.1';
+import {startStudentPortal} from './student-portal.js?v=8.10.1';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.10.1';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -793,7 +793,7 @@ function login(){
      `</div>`+
     `</div>`+
    `</div>`+
-   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.0</span></div>`+
+   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.1</span></div>`+
   `</aside>`+
   `<main class="login-area">`+
    `<div class="login-header-controls">${themeSelectorMarkup()}</div>`+
@@ -853,7 +853,7 @@ function authIllustration(){
    `<h1 class="login-hero-title">Seu acesso, <span class="login-hero-accent">com total segurança.</span></h1>`+
    `<p class="login-hero-desc">Ambiente protegido para recuperação de conta e administração das suas escolas.</p>`+
   `</div>`+
-  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.0</span></div>`+
+  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.1</span></div>`+
  `</aside>`;
 }
 function authWrap(content){

@@ -1,7 +1,7 @@
-import { createClassReport } from './class-report.js?v=8.10.0';
+import { createClassReport } from './class-report.js?v=8.10.1';
 
 // Campanella v9 — Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.10.0 — M23 (Matrícula x Contrato 1:1), M19/D108, M22 e D107
+// Versão 8.10.1 — Correção pontual D109, D110 e D111
 
 export function createCalendarV9({
   sb,

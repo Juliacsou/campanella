@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.0';
-import {createCalendarV9} from './calendar-v9.js?v=8.10.0';
-import {createClassReport} from './class-report.js?v=8.10.0';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.10.0';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.1';
+import {createCalendarV9} from './calendar-v9.js?v=8.10.1';
+import {createClassReport} from './class-report.js?v=8.10.1';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.10.1';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -1060,7 +1060,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
        <div class="cc-day-menu-item">
         <div class="cc-day-menu-item-info">
          <strong>Aula #${Number(l.lesson_number||l.number||0)}</strong>
-         <small>Data original: ${l.date?dateBR(l.date):'Sem data'} · ${safe(l.contract?.course||'Aulas')} · ${Number(l.duration||60)} min</small>
+         <small>${l.origin==='overflow'?'<span class="pill pill-warning" style="margin-right:4px">Excedente</span>':`Data original: ${l.date?dateBR(l.date):(l.original_date?dateBR(l.original_date):'Sem data')}`} · ${safe(l.contract?.course||'Aulas')} · ${Number(l.duration||60)} min</small>
         </div>
         <div class="cc-day-menu-item-actions">
          <button type="button" class="btn mini" data-action="calFitRescheduleLesson" data-id="${safeAttr(l.id)}" data-date="${safeAttr(targetDate)}">Encaixar nesta data</button>
@@ -1243,9 +1243,11 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    const detail=hist.length?`<details class="cal-lesson-history"><summary>Histórico de alterações (${hist.length})</summary>${hist.map(h=>`<div>${h.at?new Date(h.at).toLocaleDateString('pt-BR'):''} · ${safe(h.event)}${h.old_date?` · ${dateBR(h.old_date)}${h.old_time?' '+safe(niceTime(h.old_time)):''}`:''}${h.new_date?` → ${dateBR(h.new_date)}${h.new_time?' '+safe(niceTime(h.new_time)):''}`:''}${h.note?` · ${safe(h.note)}`:''}</div>`).join('')}</details>`:'';
    const isTemp=isTemporaryLesson(l);
    const latestHist=hist.length?hist[hist.length-1]:null;
-   const pendingReasonHtml=(l.status==='needs_reschedule'&&(latestHist?.note||l.original_date))
+   const pendingReasonHtml=(l.status==='needs_reschedule'&&l.origin!=='overflow'&&(latestHist?.note||l.original_date))
     ? `<div class="cal-reschedule-reason" style="margin-top:3px;font-size:12px;color:var(--warn-text,#b45309);">${latestHist?.old_date||l.original_date?`Data original: <strong>${dateBR(latestHist?.old_date||l.original_date)}</strong> · `:''}${safe(latestHist?.note||'Aguardando reagendamento individual')}</div>`
-    : '';
+    : (l.status==='needs_reschedule'&&l.origin==='overflow'&&latestHist?.note
+     ? `<div class="cal-reschedule-reason" style="margin-top:3px;font-size:12px;color:var(--warn-text,#b45309);">${safe(latestHist.note)}</div>`
+     : '');
    const originBadge=l.origin==='after_end'?' <span class="pill pill-warning" style="margin-left:4px">Após término</span>':(l.origin==='makeup'?' <span class="pill pill-signed" style="margin-left:4px">Reposição</span>':(l.origin==='overflow'?' <span class="pill pill-warning" style="margin-left:4px">Excedente</span>':''));
    return `<div class="cal-lesson-row"><span class="cal-lesson-number">#${Number(l.number)}</span><div class="cal-lesson-main"><strong>${l.date?`${safe(weekNames[parse(l.date).getDay()])}, ${dateBR(l.date)}`:'Data a definir'} ${l.time?'· '+safe(niceTime(l.time)):''}${isTemp?' <span class="cal-temp-badge">Horário temporário</span>':''}${originBadge}</strong><small>${safe(l.teacher_name||teacherName(l.teacher_id))} · ${safe(l.contract.course||'Aulas')} · ${Number(l.duration)} min · ${safe(textStatus(l.status))}</small>${pendingReasonHtml}${detail}</div><div class="cal-lesson-actions">${l.date&&l.date<=today()&&l.status!=='cancelled'?control('calOpenClassReport',l.has_report?'Ver Class Report':'Registrar Class Report',`data-id="${safeAttr(l.id)}"`,'primary'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calReschedule','Reagendar',`data-id="${safeAttr(l.id)}"`,'light'):''}${['scheduled','needs_reschedule','reserved'].includes(l.status)?control('calSkipLesson','Pular data',`data-id="${safeAttr(l.id)}"`,'ghost'):''}</div></div>`;
   }).join(''):'<p class="muted">Nenhuma aula neste grupo.</p>';
@@ -1879,8 +1881,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    }
    const hasDiffFutureLessons=(profile.contracts||[]).some(c=>c.status==='signed'&&(c.lessons||[]).some(l=>['scheduled','reserved'].includes(l.status)&&l.date>=(fromDate||today())&&!l.manual_override&&((l.slot_id&&!selected.includes(l.slot_id))||(l.teacher_id&&l.teacher_id!==newTeacher))));
    if(!untilDate&&!teacherChanged&&!hasDiffFutureLessons&&selected.length===(profile.slot_ids||[]).length&&selected.every(v=>(profile.slot_ids||[]).includes(v))){closeModal();return;}
-   const rpcArgs={p_school:school(),p_student:profile.id,p_teacher:newTeacher,p_slots:selected};
-   if(fromDate){rpcArgs.p_from_date=fromDate;rpcArgs.p_until_date=untilDate;}
+   const rpcArgs={p_school:school(),p_student:profile.id,p_teacher:newTeacher,p_slots:selected,p_from_date:fromDate||null,p_until_date:untilDate||null};
    let pendingSummary='';
    try{
     const preview=await call('calendar_preview_student_schedule_change',rpcArgs);
