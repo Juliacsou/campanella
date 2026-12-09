@@ -1,7 +1,7 @@
-import { createClassReport } from './class-report.js?v=8.10.1';
+import { createClassReport } from './class-report.js?v=8.10.2';
 
 // Campanella v9 — Componente de Calendário (Inspirado no Class Calendar)
-// Versão 8.10.1 — Correção pontual D109, D110 e D111
+// Versão 8.10.2 — Correção pontual D112, D113 e D114
 
 export function createCalendarV9({
   sb,
@@ -961,10 +961,13 @@ export function createCalendarV9({
     const sCourse = s.course || profile?.contracts?.[0]?.course || 'Aulas';
     const sTeacher = s.teacher_id || profile?.teacher_id;
 
-    // Usual slots
-    const slots = profile?.current_slots?.length
-      ? profile.current_slots
-      : (profile?.contracts?.flatMap((c) => c.slots || []) || []);
+    // Usual slots (D112: apenas horário atual real do aluno, sem fallback para horários do contrato)
+    const legacySched = Array.isArray(profile?.current_schedule) && profile.current_schedule.length
+      ? profile.current_schedule.map((item) => ({ weekday: Number(item.day ?? item.weekday), time: item.time || profile.current_lesson_time || '', duration: Number(item.duration || 60) })).filter((item) => Number.isInteger(item.weekday) && item.time)
+      : (Array.isArray(profile?.current_weekly_days) && profile.current_weekly_days.length && profile?.current_lesson_time
+        ? profile.current_weekly_days.map((d) => ({ weekday: Number(d), time: profile.current_lesson_time, duration: 60 })).filter((item) => Number.isInteger(item.weekday))
+        : []);
+    const slots = profile?.current_slots?.length ? profile.current_slots : legacySched;
     const uniqueSlots = [...new Map(slots.map((sl) => [`${sl.weekday}_${sl.time}`, sl])).values()]
       .sort((a, b) => a.weekday - b.weekday || niceTime(a.time).localeCompare(niceTime(b.time)));
 

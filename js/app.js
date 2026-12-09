@@ -1,14 +1,14 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
-import {TEMPLATES} from './templates.js?v=8.10.1';
-import {generateContractPdf} from './pdf-contract.js?v=8.10.1';
-import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.10.1';
-import {createCRM, decodeBudgetData} from './crm.js?v=8.10.1';
-import {createCalendar} from './calendar-v6.js?v=8.10.1';
-import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.1';
-import {parseCSV,isoDate} from './csv.js?v=8.10.1';
-import {createOnboarding} from './onboarding-v67.js?v=8.10.1';
-import {startStudentPortal} from './student-portal.js?v=8.10.1';
-import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.10.1';
+import {TEMPLATES} from './templates.js?v=8.10.2';
+import {generateContractPdf} from './pdf-contract.js?v=8.10.2';
+import {CONTRACT_RESERVED, CONTRACT_MARKER, analyzeContractMarkers, validateConvertedTemplate} from './contract-fields.js?v=8.10.2';
+import {createCRM, decodeBudgetData} from './crm.js?v=8.10.2';
+import {createCalendar} from './calendar-v6.js?v=8.10.2';
+import {weeklyPickerMarkup,initWeeklyPicker,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.2';
+import {parseCSV,isoDate} from './csv.js?v=8.10.2';
+import {createOnboarding} from './onboarding-v67.js?v=8.10.2';
+import {startStudentPortal} from './student-portal.js?v=8.10.2';
+import {$,$$,safe,safeAttr,money,today,dateBR,days,fullDays,addDays,endDate,diffDays,onlyDigits,cpfValid,sha256,randomToken,plusMonth,valuesFor,contractHTML,formData,options,input,tag,amountWords} from './utils.js?v=8.10.2';
 // Campanella V4 - multi-escolas, licencas e administracao.
 // Esta e uma chave publica, segura para uso em frontend com RLS corretamente configurado.
 // Nunca incluir chave secret ou service_role neste arquivo.
@@ -793,7 +793,7 @@ function login(){
      `</div>`+
     `</div>`+
    `</div>`+
-   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.1</span></div>`+
+   `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.2</span></div>`+
   `</aside>`+
   `<main class="login-area">`+
    `<div class="login-header-controls">${themeSelectorMarkup()}</div>`+
@@ -853,7 +853,7 @@ function authIllustration(){
    `<h1 class="login-hero-title">Seu acesso, <span class="login-hero-accent">com total segurança.</span></h1>`+
    `<p class="login-hero-desc">Ambiente protegido para recuperação de conta e administração das suas escolas.</p>`+
   `</div>`+
-  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.1</span></div>`+
+  `<div class="login-art-footer"><span>© Campanella · Gestão Escolar</span><span class="login-art-pill">v8.10.2</span></div>`+
  `</aside>`;
 }
 function authWrap(content){
@@ -2535,7 +2535,7 @@ function studentCategory(s){
  if(cs.some(c=>enrollmentState(c)==='closed'))return 'closed';
  return 'none';
 }
-function directoryView(){const list=db.students.filter(s=>[s.full_name,s.email,s.phone].join(' ').toLowerCase().includes(ui.search)&&studentCategory(s)===ui.studentTab);return `${heading('Cadastros','Alunos','Alunos ativos, expirados, antigos e sem contrato.',`<div class="actions"><button class="btn light" type="button" data-action="exportStudentsCSV">${ico('arrow',16)} Exportar CSV</button><button class="btn light" type="button" data-action="importStudents">${ico('plus',16)} Importar CSV</button><button class="btn" type="button" data-action="editStudent">${ico('plus',16)} Novo aluno</button></div>`)}<section class="panel"><div class="panel-head panel-controls"><div class="tabs">${[['active','Alunos ativos'],['expired','Expirados'],['closed','Alunos antigos'],['none','Sem matrícula']].map(([v,label])=>`<button class="btn ${ui.studentTab===v?'':'light'}" data-action="studentTab" data-tab="${v}">${label} <span class="tab-count">${db.students.filter(s=>studentCategory(s)===v).length}</span></button>`).join('')}</div><div class="toolbar"><input id="search" class="search" placeholder="Buscar nome, telefone ou e-mail" value="${safe(ui.search)}"></div></div>${table(['Nome / contato','Último curso / pacote','Professor','Horário atual','Ações'],list.map(s=>{const c=db.contracts.filter(c=>(c.student_id===s.id||c.student2_id===s.id)&&['signed','closed','superseded'].includes(c.status)).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];return row([`<b>${safe(s.full_name)}</b><div class="muted">${safe(s.email||'—')} · ${safe(s.phone||'Sem telefone')}</div>`,c?`${safe(c.terms.course||'Inglês')} · ${safe(c.terms.package_name)}<div class="muted">${c.terms.lessons_count} aulas</div>`:'Sem contrato',safe(lookup('teachers',s.calendar_teacher_id||c?.terms?.teacher_id)?.name||c?.terms?.teacher_name||'—'),safe(formatSchedule(c?.terms?.calendar_v6?calendar.scheduleForContract(c):(s.current_schedule?.length?s.current_schedule:c?.terms?.lesson_schedule),c?.terms?.calendar_v6?[]:(s.current_weekly_days||c?.terms?.weekly_days),c?.terms?.calendar_v6?'':(s.current_lesson_time||c?.terms?.lesson_time))),`<div class="actions"><button class="table-action-btn" data-action="studentDetail" data-id="${s.id}">${ico('profile',14)} <span>Ver perfil</span></button><button class="table-action-btn danger" data-action="removeStudent" data-id="${s.id}" title="Excluir aluno">${ico('trash',14)} <span>Excluir</span></button></div>`]);}),'Nenhum aluno neste grupo.')}</section>`;}
+function directoryView(){const list=db.students.filter(s=>[s.full_name,s.email,s.phone].join(' ').toLowerCase().includes(ui.search)&&studentCategory(s)===ui.studentTab);return `${heading('Cadastros','Alunos','Alunos ativos, expirados, antigos e sem contrato.',`<div class="actions"><button class="btn light" type="button" data-action="exportStudentsCSV">${ico('arrow',16)} Exportar CSV</button><button class="btn light" type="button" data-action="importStudents">${ico('plus',16)} Importar CSV</button><button class="btn" type="button" data-action="editStudent">${ico('plus',16)} Novo aluno</button></div>`)}<section class="panel"><div class="panel-head panel-controls"><div class="tabs">${[['active','Alunos ativos'],['expired','Expirados'],['closed','Alunos antigos'],['none','Sem matrícula']].map(([v,label])=>`<button class="btn ${ui.studentTab===v?'':'light'}" data-action="studentTab" data-tab="${v}">${label} <span class="tab-count">${db.students.filter(s=>studentCategory(s)===v).length}</span></button>`).join('')}</div><div class="toolbar"><input id="search" class="search" placeholder="Buscar nome, telefone ou e-mail" value="${safe(ui.search)}"></div></div>${table(['Nome / contato','Último curso / pacote','Professor','Horário atual','Ações'],list.map(s=>{const c=db.contracts.filter(c=>(c.student_id===s.id||c.student2_id===s.id)&&['signed','closed','superseded'].includes(c.status)).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];const enr=c?enrollmentForContract(c):null;const totalLessons=enr?.lessons_count??c?.terms?.lessons_count;const curCalSched=Array.isArray(s.calendar_slot_ids)&&s.calendar_slot_ids.length?calendar.scheduleForStudent(s):[];const curSchedText=curCalSched.length?formatSchedule(curCalSched):(s.current_schedule?.length||s.current_weekly_days?.length?formatSchedule(s.current_schedule,s.current_weekly_days,s.current_lesson_time):'—');return row([`<b>${safe(s.full_name)}</b><div class="muted">${safe(s.email||'—')} · ${safe(s.phone||'Sem telefone')}</div>`,c?`${safe(c.terms.course||'Inglês')} · ${safe(c.terms.package_name)}<div class="muted">${totalLessons} aulas</div>`:'Sem contrato',safe(lookup('teachers',s.calendar_teacher_id||c?.terms?.teacher_id)?.name||c?.terms?.teacher_name||'—'),safe(curSchedText),`<div class="actions"><button class="table-action-btn" data-action="studentDetail" data-id="${s.id}">${ico('profile',14)} <span>Ver perfil</span></button><button class="table-action-btn danger" data-action="removeStudent" data-id="${s.id}" title="Excluir aluno">${ico('trash',14)} <span>Excluir</span></button></div>`]);}),'Nenhum aluno neste grupo.')}</section>`;}
 function renderStudentScheduleHost(teacherId,selectedSlotIds=[]){
  return calendar.studentSchedulePicker(teacherId,selectedSlotIds);
 }

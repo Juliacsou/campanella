@@ -1,7 +1,7 @@
-import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.1';
-import {createCalendarV9} from './calendar-v9.js?v=8.10.1';
-import {createClassReport} from './class-report.js?v=8.10.1';
-import {createStudentPortalTeamController} from './student-portal.js?v=8.10.1';
+import {weeklyPickerMarkup,updateWeeklyPickerIndicators} from './calendar-week-picker.js?v=8.10.2';
+import {createCalendarV9} from './calendar-v9.js?v=8.10.2';
+import {createClassReport} from './class-report.js?v=8.10.2';
+import {createStudentPortalTeamController} from './student-portal.js?v=8.10.2';
 // Campanella V6.4 - agenda escolar e docente. Nao depende de AssinAPI / Drive.
 // A autorizacao, a validacao de sobreposicoes e a mudanca de estado acontecem nas RPCs SQL.
 export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,toast,refresh,render,initialize,authWrap,lookup,canAdmin,iconSvg,openLead}){
@@ -1104,6 +1104,13 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
    .sort((a,b)=>a.weekday-b.weekday||niceTime(a.time).localeCompare(niceTime(b.time)));
   return slots.map(x=>({day:x.weekday,time:niceTime(x.time),duration:x.duration}));
  }
+ function scheduleForStudent(student){
+  const ids=Array.isArray(student?.calendar_slot_ids)?student.calendar_slot_ids:[];
+  if(!ids.length)return [];
+  const slots=ids.map(id=>data().slots.find(s=>s.id===id&&s.active&&s.slot_date===null)).filter(Boolean)
+   .sort((a,b)=>a.weekday-b.weekday||niceTime(a.time).localeCompare(niceTime(b.time)));
+  return slots.map(x=>({day:x.weekday,time:niceTime(x.time),duration:x.duration}));
+ }
  function getProfileTab(){
   const raw=state.profileMainTab||'sobre';
   if(raw==='contratos'&&teacherMode())return 'sobre';
@@ -1216,7 +1223,12 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
   const planned=open.filter(l=>!l.date||l.date<today()).length;
   const phone=formatPhone(profile.phone),wa=whatsappLink(profile.phone);
   const topTeacher=profile.teacher_id||contracts.find(c=>c.status==='signed')?.teacher_id||contracts[0]?.teacher_id;
-  const slotTags=[...new Map((profile.current_slots?.length?profile.current_slots:contracts.flatMap(c=>c.slots||[])).map(s=>[s.id,s])).values()]
+  const legacyStudentSlots=Array.isArray(profile.current_schedule)&&profile.current_schedule.length
+    ? profile.current_schedule.map(item=>({id:`leg_${item.day??item.weekday}_${item.time||profile.current_lesson_time||''}`,weekday:Number(item.day??item.weekday),time:item.time||profile.current_lesson_time||'',duration:Number(item.duration||60)})).filter(x=>Number.isInteger(x.weekday)&&x.time)
+    : (Array.isArray(profile.current_weekly_days)&&profile.current_weekly_days.length&&profile.current_lesson_time
+      ? profile.current_weekly_days.map(d=>({id:`leg_${d}_${profile.current_lesson_time}`,weekday:Number(d),time:profile.current_lesson_time,duration:60})).filter(x=>Number.isInteger(x.weekday))
+      : []);
+  const slotTags=[...new Map((profile.current_slots?.length?profile.current_slots:legacyStudentSlots).map(s=>[s.id,s])).values()]
     .sort((a,b)=>a.weekday-b.weekday||niceTime(a.time).localeCompare(niceTime(b.time)))
     .map(s=>`<span class="cal-student-slot">${safe(shortDays[s.weekday])} · ${safe(niceTime(s.time))} (${Number(s.duration)} min)</span>`).join('');
   const isTemporaryLesson=(l)=>{
@@ -2098,7 +2110,7 @@ export function createCalendar({sb,ui,db,safe,dateBR,today,showModal,closeModal,
  return {data,plan,load,loadSafe,ensureRangeLoaded,clearStudentState,invalidateCaches,waitForSeededLessons,view,teacherShell,renderCalendar,getTeacherAccess,processPendingInvite,enterTeacherIfApplicable,
   inviteLanding,getFormPicker,updateFormPicker,slotIdForSchedule,autoPreview,applyTerms,hasAccess,action,change,submit,refresh:reload,adminNav,
   getOnboardingSnapshot:()=>state.snapshot,studentSchedulePicker,studentSlotChoices,computeBulkSlotPlan,
-  studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
+  studentSummaryFor,studentForContract,classSummaryFor,scheduleForContract,scheduleForStudent,openStudent,studentProfileView,ensureEnrollmentDates,newBlock,blockDetail,
   openDayMenu,openFitRescheduleModal,openPendingReschedulesModal,openStudentScheduleModal,newStudentPauseModal,pauseDetail,pausesFor,lessonDetail,record,reschedule,skipLesson,
   getProfileTab,setProfileTab,getStudentProfileId:()=>state.studentProfile?.id||null,getStudentProfileError:()=>state.studentProfileError||null,
   getSelected:()=>state.selected,setSelected:(d)=>{state.selected=d;},

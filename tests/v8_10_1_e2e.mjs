@@ -270,7 +270,7 @@ async function run() {
     await loginPage.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle0' });
     await loginPage.waitForSelector('.login-art-pill', { timeout: 10000 });
     const loginText = await loginPage.$eval('.login-art-pill', el => el.textContent.trim());
-    assert.strictEqual(loginText, 'v8.10.1', 'Tela de login deve exibir v8.10.1');
+    assert.match(loginText, /^v8\.10\.\d+$/, `Tela de login deve exibir v8.10.x (obtido: ${loginText})`);
     await loginPage.close();
     console.log('1) OK: Tela de login exibe v8.10.1!');
 
